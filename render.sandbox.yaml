@@ -21,7 +21,7 @@ services:
     branch: claude/clever-maxwell-1f0fvt
     autoDeploy: true
     buildCommand: npm ci && npm run build
-    startCommand: npm run db:migrate && npm run bootstrap -- --org "Goldwater Care Sandbox Test" --email "$BOOTSTRAP_ADMIN_EMAIL" --name "$BOOTSTRAP_ADMIN_NAME" --rules goldwater && npm run start
+    startCommand: npm run db:migrate && npm run bootstrap -- --org "Goldwater Care Sandbox Test" --email "$BOOTSTRAP_ADMIN_EMAIL" --name "$BOOTSTRAP_ADMIN_NAME" --rules goldwater --viewer-email "$BOOTSTRAP_VIEWER_EMAIL" && npm run start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
@@ -40,6 +40,8 @@ services:
         sync: false
       - key: BOOTSTRAP_ADMIN_NAME
         sync: false
+      - key: BOOTSTRAP_VIEWER_EMAIL
+        value: viewer@shifthq.test
       - key: PAYCOR_MODE
         value: sandbox
       - key: PAYCOR_APP_SCOPE

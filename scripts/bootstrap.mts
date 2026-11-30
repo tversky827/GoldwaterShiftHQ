@@ -3,6 +3,7 @@
  * Corporate Admin, and prints a one-time invitation link. No demo data.
  *
  *   npm run bootstrap -- --org "Goldwater Care" --email you@company.com --name "Your Name" --rules goldwater
+ * --viewer-email adds a read-only (viewer) login and prints its one-time link.
  * --rules picks a starting rule profile (src/db/seed/rules.ts RULE_PROFILES); omit for the examples.
  */
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((a) => { const [k, ...v] = a.trim().split(" "); return [k, v.join(" ").replace(/^"|"$/g, "")]; }));
@@ -33,10 +34,21 @@ if (!u) {
   [u] = await db.insert(users).values({ organizationId: org.id, email: args.email.toLowerCase(), displayName: args.name, status: "invited" }).returning();
   await db.insert(userRoles).values({ userId: u.id, roleId: roleIds.corporate_admin, scopeType: "organization" });
 }
-if (u.status === "active") {
-  console.log(`\nOrganization: ${org.name}. ${u.email} has already signed in; no new invitation created.\n`);
-  process.exit(0);
+/** Creates (once) a user with one org-wide role and prints a one-time link until they sign in. */
+async function ensureLogin(email: string, name: string, roleId: string) {
+  let [x] = await db.select().from(users).where(sql`lower(${users.email}) = ${email.toLowerCase()}`);
+  if (!x) {
+    [x] = await db.insert(users).values({ organizationId: org.id, email: email.toLowerCase(), displayName: name, status: "invited" }).returning();
+    await db.insert(userRoles).values({ userId: x.id, roleId, scopeType: "organization" });
+  }
+  if (x.status === "active") {
+    console.log(`\nOrganization: ${org.name}. ${x.email} has already signed in; no new invitation created.\n`);
+    return;
+  }
+  const token = await createInvitation(db, x.id, null);
+  console.log(`\nOrganization: ${org.name}\nInvitation link for ${x.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
 }
-const token = await createInvitation(db, u.id, null);
-console.log(`\nOrganization: ${org.name}\nInvitation link for ${u.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
+await ensureLogin(u.email, u.displayName, roleIds.corporate_admin);
+// Optional read-only login for someone to look around: --viewer-email x@y [--viewer-name "Name"]
+if (args["viewer-email"]) await ensureLogin(args["viewer-email"], args["viewer-name"] || "Read-only viewer", roleIds.viewer);
 process.exit(0);
