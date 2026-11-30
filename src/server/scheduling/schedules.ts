@@ -255,6 +255,26 @@ export interface Cell {
   notes: string | null;
 }
 
+/** Job types scheduled at a facility: those with staffing numbers in an active budget, or shifts in this week. */
+export async function scheduledPositionIds(db: Db, facilityId: string, scheduleId?: string): Promise<Set<string>> {
+  const budgeted = await db
+    .selectDistinct({ id: staffingBudgetRequirements.positionId })
+    .from(staffingBudgetRequirements)
+    .innerJoin(staffingBudgetTemplates, eq(staffingBudgetTemplates.id, staffingBudgetRequirements.templateId))
+    .where(and(eq(staffingBudgetTemplates.facilityId, facilityId), eq(staffingBudgetTemplates.isActive, true), sql`${staffingBudgetRequirements.requiredCount} > 0`));
+  const week = scheduleId ? await db.selectDistinct({ id: shifts.positionId }).from(shifts).where(and(eq(shifts.scheduleId, scheduleId), eq(shifts.status, "active"))) : [];
+  return new Set([...budgeted, ...week].map((r) => r.id));
+}
+
+/** The job-type tabs for a facility's week, in classification order. */
+export async function scheduleTabs(db: Db, actor: Actor, facilityId: string, weekStart: string) {
+  assertCan(actor, "schedules.view", { facilityId });
+  const [schedule] = await db.select({ id: schedules.id }).from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), eq(schedules.periodStart, weekStart)));
+  const ids = await scheduledPositionIds(db, facilityId, schedule?.id);
+  if (!ids.size) return [];
+  return db.select({ id: positions.id, code: positions.code, name: positions.name }).from(positions).where(and(eq(positions.organizationId, actor.organizationId), inArray(positions.id, [...ids]))).orderBy(asc(positions.sortOrder), asc(positions.name));
+}
+
 export async function weekView(db: Db, actor: Actor, facilityId: string, weekStart: string, filters: { departmentId?: string; positionId?: string } = {}) {
   const f = await facilityFor(db, actor, facilityId);
   assertCan(actor, "schedules.view", { facilityId });
@@ -266,7 +286,9 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
     db.select().from(units).where(eq(units.facilityId, facilityId)),
     db.select().from(positions).where(eq(positions.organizationId, actor.organizationId)).orderBy(asc(positions.sortOrder)),
   ]);
-  if (!schedule) return { facility: f, schedule: null, days, rows: [], templates, departments: depts, positions: posRows, totals: { required: 0, filled: 0, open: 0 } };
+  const scheduledIds = await scheduledPositionIds(db, facilityId, schedule?.id);
+  const scheduledPositions = posRows.filter((p) => scheduledIds.has(p.id));
+  if (!schedule) return { facility: f, schedule: null, days, rows: [], templates, departments: depts, positions: posRows, scheduledPositions, totals: { required: 0, filled: 0, open: 0 } };
 
   const conds = [eq(shifts.scheduleId, schedule.id), eq(shifts.status, "active")];
   if (filters.departmentId) conds.push(eq(shifts.departmentId, filters.departmentId));
@@ -307,7 +329,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
   const sorted = [...rows.values()].sort((a, b) => (a.shiftTemplate?.sortOrder ?? 99) - (b.shiftTemplate?.sortOrder ?? 99) || a.position.sortOrder - b.position.sortOrder || (a.unitName ?? "").localeCompare(b.unitName ?? ""));
   const required = shiftRows.reduce((n, s) => n + s.requiredCount, 0);
   const filled = assigns.length;
-  return { facility: f, schedule, days, rows: sorted, templates, departments: depts, positions: posRows, totals: { required, filled, open: Math.max(0, required - filled) } };
+  return { facility: f, schedule, days, rows: sorted, templates, departments: depts, positions: posRows, scheduledPositions, totals: { required, filled, open: Math.max(0, required - filled) } };
 }
 
 /** Staff the scheduler can place at this facility, with this week's hours across all facilities. */

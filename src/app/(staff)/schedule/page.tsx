@@ -9,7 +9,7 @@ import { can } from "@/server/rbac/access";
 import { pendingApprovals } from "@/server/scheduling/assignments";
 import { extraShiftRequests } from "@/server/scheduling/extra-shifts";
 import { effectiveRules } from "@/server/scheduling/rules";
-import { normalizeWeek, schedulingRoster, weekView } from "@/server/scheduling/schedules";
+import { normalizeWeek, scheduleTabs, schedulingRoster, weekView } from "@/server/scheduling/schedules";
 import { ScheduleBoard } from "./board";
 
 export const metadata = { title: "Schedule" };
@@ -23,12 +23,15 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   if (!facilities.length) return <EmptyState icon={<CalendarDays />} title="No facilities to schedule" description="You don't have schedule access to any facility yet." />;
   const facility = facilities.find((f) => f.id === sp.facilityId) ?? facilities[0];
   const week = normalizeWeek(sp.week, facility.timezone);
-  if (sp.facilityId !== facility.id || sp.week !== week) {
-    const q = new URLSearchParams({ facilityId: facility.id, week, ...(sp.dept ? { dept: sp.dept } : {}), ...(sp.pos ? { pos: sp.pos } : {}) });
+  // One tab per scheduled job type (e.g. CNA, Nurse); never all mixed together.
+  const tabs = await scheduleTabs(db, actor, facility.id, week);
+  const pos = tabs.find((p) => p.id === sp.pos)?.id ?? tabs[0]?.id ?? "";
+  if (sp.facilityId !== facility.id || sp.week !== week || (sp.pos ?? "") !== pos) {
+    const q = new URLSearchParams({ facilityId: facility.id, week, ...(pos ? { pos } : {}) });
     redirect(`/schedule?${q}`);
   }
   const [view, roster, approvals, rules] = await Promise.all([
-    weekView(db, actor, facility.id, week, { departmentId: sp.dept, positionId: sp.pos }),
+    weekView(db, actor, facility.id, week, { positionId: pos || undefined }),
     schedulingRoster(db, actor, facility.id, week),
     pendingApprovals(db, actor, facility.id),
     effectiveRules(db, actor.organizationId, facility.id),
@@ -43,7 +46,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       week={week}
       prevWeek={addDaysStr(week, -7)}
       nextWeek={addDaysStr(week, 7)}
-      filters={{ dept: sp.dept ?? "", pos: sp.pos ?? "" }}
+      filters={{ dept: "", pos }}
+      tabs={tabs}
       departments={view.departments.map((d) => ({ id: d.id, name: d.name }))}
       positions={view.positions.map((p) => ({ id: p.id, code: p.code, name: p.name }))}
       templates={view.templates.filter((t) => t.isActive).map((t) => ({ id: t.id, name: t.name, code: t.code }))}

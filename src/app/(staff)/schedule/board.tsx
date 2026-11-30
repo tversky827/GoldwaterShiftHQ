@@ -55,6 +55,7 @@ export function ScheduleBoard(props: {
   prevWeek: string;
   nextWeek: string;
   filters: { dept: string; pos: string };
+  tabs: { id: string; code: string; name: string }[];
   departments: { id: string; name: string }[];
   positions: { id: string; code: string; name: string }[];
   templates: { id: string; name: string; code: string }[];
@@ -74,7 +75,6 @@ export function ScheduleBoard(props: {
   const [selected, setSelected] = useState<string | null>(null);
   const [review, setReview] = useState<{ shiftId: string; employeeId: string; result: BoardResult } | null>(null);
   const [q, setQ] = useState("");
-  const [posFilter, setPosFilter] = useState<string>("");
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: props.facility.timezone });
@@ -106,7 +106,7 @@ export function ScheduleBoard(props: {
     );
 
   const rosterById = useMemo(() => new Map(props.roster.map((r) => [r.id, r])), [props.roster]);
-  const visibleRoster = props.roster.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!posFilter || r.canFill.includes(posFilter)));
+  const visibleRoster = props.roster.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!props.filters.pos || r.canFill.includes(props.filters.pos)));
   const sel = selected ? rosterById.get(selected) : null;
 
   // Group rows by shift for section headers.
@@ -172,6 +172,22 @@ export function ScheduleBoard(props: {
         )}
       </div>
 
+      {props.tabs.length > 1 && (
+        <div className="mb-5 inline-flex rounded-full bg-fill p-1" role="tablist" aria-label="Job type">
+          {props.tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={props.filters.pos === t.id}
+              onClick={() => nav({ pos: t.id })}
+              className={cn("rounded-full px-5 py-1.5 text-[14px] font-medium transition-colors", props.filters.pos === t.id ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink")}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!props.rulesConfirmed && (
         <div className="mb-5 flex items-start gap-3 rounded-2xl bg-caution-soft px-4 py-3 text-[13px] text-caution">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -203,32 +219,16 @@ export function ScheduleBoard(props: {
         <div className="flex flex-col gap-4 xl:flex-row">
           {/* Grid */}
           <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-black/[0.04] bg-surface shadow-card">
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-              <Select value={props.filters.dept} onChange={(e) => nav({ dept: e.target.value })} className="h-9 w-auto" aria-label="Department">
-                <option value="">All departments</option>
-                {props.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </Select>
-              <Select value={props.filters.pos} onChange={(e) => nav({ pos: e.target.value })} className="h-9 w-auto" aria-label="Position">
-                <option value="">All positions</option>
-                {props.positions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-              {sel && (
+            {sel && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
                 <div className="ml-auto flex items-center gap-2 rounded-full bg-accent-soft py-1 pl-3 pr-1 text-[13px] text-accent">
                   Placing <strong>{sel.name}</strong>: tap an opening
                   <button className="rounded-full p-1 hover:bg-white/60" onClick={() => setSelected(null)} aria-label="Cancel">
                     <X className="size-3.5" />
                   </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] table-fixed border-collapse text-[13px]">
                 <thead>
@@ -317,9 +317,9 @@ export function ScheduleBoard(props: {
                                         </div>
                                       ))}
                                       {open > 0 &&
-                                        Array.from({ length: Math.min(open, 3) }).map((_, k) => (
+                                        Array.from({ length: open }).map((_, k) => (
                                           <div key={k} className={cn("rounded-lg border border-dashed px-1.5 py-1 text-[12px]", selectable ? "border-accent/50 text-accent" : "border-line-strong text-faint")}>
-                                            {k === 2 && open > 3 ? `+${open - 2} open` : "Open"}
+                                            Open
                                           </div>
                                         ))}
                                     </div>
@@ -337,9 +337,10 @@ export function ScheduleBoard(props: {
             </div>
             {(props.permissions.manage || props.permissions.addExtra) && (
               <AddShiftBar
+                key={props.filters.pos}
                 mode={props.permissions.addExtra ? "add" : "request"}
                 templates={props.templates}
-                positions={props.positions}
+                positions={props.positions.filter((p) => !props.filters.pos || p.id === props.filters.pos)}
                 days={props.days}
                 onAdd={(t, p, d, n, reason, note) => run(() => (props.permissions.addExtra ? addShiftAction(props.schedule!.id, t, p, d, n) : requestExtraShiftAction(props.schedule!.id, t, p, d, n, reason, note)))}
               />
@@ -355,14 +356,6 @@ export function ScheduleBoard(props: {
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
                   <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search staff" className="h-9 pl-9 text-[14px]" />
                 </div>
-                <Select value={posFilter} onChange={(e) => setPosFilter(e.target.value)} className="mt-2 h-9 text-[14px]" aria-label="Filter staff by position">
-                  <option value="">All positions</option>
-                  {props.positions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
                 <p className="mt-2 text-[12px] text-faint">Drag onto an opening, or tap a name, then an opening. Hours are this week across all facilities.</p>
               </div>
               <ul className="max-h-[520px] divide-y divide-line/70 overflow-y-auto xl:max-h-[calc(100dvh-16rem)]">

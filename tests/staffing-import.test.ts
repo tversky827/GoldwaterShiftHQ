@@ -76,3 +76,17 @@ describe("staffing import", () => {
     await expect(importStaffing(db, sched, ctxFor(sched), rowsFromTable([h, row("MGR")]).rows)).rejects.toThrow(/corporate administrators/);
   });
 });
+
+describe("schedule tabs", () => {
+  it("shows one tab per job type that has staffing numbers, and nothing else", async () => {
+    const { db, orgId } = await demoDb();
+    const corp = await actorFor(db, "corporate@demo.test");
+    const { facilities } = await import("@/db/schema");
+    const { scheduleTabs } = await import("@/server/scheduling/schedules");
+    const [f] = await db.insert(facilities).values({ organizationId: orgId, name: "Tab Test", code: "TABT", timezone: "America/Chicago" }).returning();
+    expect(await scheduleTabs(db, corp, f.id, "2026-12-06")).toEqual([]);
+    const h = ["Facility", "Job type", "Shift", "Start", "End", "People", "Filled by"];
+    await importStaffing(db, corp, ctxFor(corp), rowsFromTable([h, ["TABT", "CNA", "AM", "6a", "6p", "2", ""], ["TABT", "Nurse", "AM", "6a", "6p", "1", "RN, LPN"], ["TABT", "RN", "AM", "6a", "6p", "0", ""]]).rows);
+    expect((await scheduleTabs(db, corp, f.id, "2026-12-06")).map((t) => t.name).sort()).toEqual(["Certified Nursing Assistant", "Nurse"]);
+  });
+});
