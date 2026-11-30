@@ -232,6 +232,21 @@ export async function createPosition(db: Db, actor: Actor, ctx: AuditContext, in
   });
 }
 
+/** Sets which other job types this one can fill (e.g. RN -> Nurse). */
+export async function setPositionAlsoFills(db: Db, actor: Actor, ctx: AuditContext, positionId: string, fills: string[]) {
+  assertCan(actor, "positions.manage");
+  const own = await db.select({ id: positions.id, alsoFills: positions.alsoFills }).from(positions).where(eq(positions.organizationId, actor.organizationId));
+  const me = own.find((p) => p.id === positionId);
+  if (!me) throw new NotFoundError("Classification");
+  const valid = new Set(own.map((p) => p.id));
+  const next = [...new Set(fills)].filter((id) => id !== positionId);
+  if (next.some((id) => !valid.has(id))) throw new AppError("Choose classifications from this list.");
+  await db.transaction(async (tx) => {
+    await tx.update(positions).set({ alsoFills: next }).where(eq(positions.id, positionId));
+    await audit(tx, ctx, { action: "position.also_fills_changed", entityType: "position", entityId: positionId, before: { alsoFills: me.alsoFills }, after: { alsoFills: next } });
+  });
+}
+
 /** Summary of the facility's staffing budgets (active first). Edited in the budget editor. */
 export async function getStaffingBudgets(db: Db, actor: Actor, facilityId: string) {
   assertCan(actor, "budgets.view", { facilityId });

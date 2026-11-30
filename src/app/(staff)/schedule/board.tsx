@@ -25,7 +25,7 @@ interface Cell { shiftId: string; required: number; assigned: CellAssignment[]; 
 interface Row { key: string; shiftCode: string; shiftName: string; start: string; end: string; positionId: string; positionCode: string; positionName: string; unitName: string | null; cells: (Cell[] | null)[] }
 interface RosterEntry {
   id: string; name: string; employmentType: string; status: string; isPool: boolean; isHome: boolean;
-  positions: { id: string; code: string }[]; credentialIssue: boolean;
+  positions: { id: string; code: string }[]; canFill: string[]; credentialIssue: boolean;
   hours: { scheduled: number; actual: number; projected: number; otherFacilities: number };
   overtimeRisk: "over" | "near" | null; unavailableDays: number[]; maxWeeklyHours: string | null;
 }
@@ -102,7 +102,7 @@ export function ScheduleBoard(props: {
     );
 
   const rosterById = useMemo(() => new Map(props.roster.map((r) => [r.id, r])), [props.roster]);
-  const visibleRoster = props.roster.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!posFilter || r.positions.some((p) => p.id === posFilter)));
+  const visibleRoster = props.roster.filter((r) => (!q || r.name.toLowerCase().includes(q.toLowerCase())) && (!posFilter || r.canFill.includes(posFilter)));
   const sel = selected ? rosterById.get(selected) : null;
 
   // Group rows by shift for section headers.
@@ -261,7 +261,7 @@ export function ScheduleBoard(props: {
                                 const open = c.required - c.assigned.length;
                                 const isOver = dragOver === c.shiftId;
                                 const placing = sel ?? (dragging ? rosterById.get(dragging) ?? null : null);
-                                const qualified = !placing || placing.positions.some((p) => p.id === r.positionId);
+                                const qualified = !placing || placing.canFill.includes(r.positionId);
                                 const selectable = !!sel && open > 0 && qualified && props.permissions.manage;
                                 return (
                                   <div

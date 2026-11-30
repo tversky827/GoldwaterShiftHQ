@@ -30,6 +30,7 @@ import {
 } from "@/db/schema";
 import { addDaysStr, dayOfWeek, localDate, localTime } from "@/lib/tz";
 import { assignmentsInRange, weeklyHours, workweekFor, type HoursBreakdown } from "./hours";
+import { expandPositions } from "./qualifications";
 
 export type Outcome = "warning" | "approval_required" | "hard_block";
 export type RuleType = (typeof schedulingRules.$inferSelect)["ruleType"] | "overtime" | "employee_active" | "shift_capacity";
@@ -129,7 +130,8 @@ export async function evaluateAssignment(db: Db | Tx, input: EvaluateInput): Pro
   // --- Position qualification
   const pq = byType.get("position_qualification");
   const empPositions = await db.select({ positionId: employeePositions.positionId }).from(employeePositions).where(eq(employeePositions.employeeId, emp.id));
-  if (pq && !empPositions.some((p) => p.positionId === shift.positionId)) add(pq, "position_qualification", pq.name, `${emp.firstName} isn't classified for this position.`);
+  const qualifiedFor = await expandPositions(db, empPositions.map((p) => p.positionId));
+  if (pq && !qualifiedFor.includes(shift.positionId)) add(pq, "position_qualification", pq.name, `${emp.firstName} isn't classified for this position.`);
 
   // --- Credentials
   const cr = byType.get("credential_required");

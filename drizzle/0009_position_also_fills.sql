@@ -1,0 +1,1 @@
+ALTER TABLE "positions" ADD COLUMN "also_fills" uuid[] DEFAULT '{}'::uuid[] NOT NULL;

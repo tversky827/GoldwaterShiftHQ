@@ -283,6 +283,8 @@ export const positions = pgTable(
     isClinical: boolean().notNull().default(false),
     sortOrder: integer().notNull().default(0),
     isActive: boolean().notNull().default(true),
+    /** Other job types this one can fill (e.g. RN and LPN can both fill "Nurse" slots). */
+    alsoFills: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     ...timestamps,
   },
   (t) => [unique("positions_org_code_uq").on(t.organizationId, t.code)],

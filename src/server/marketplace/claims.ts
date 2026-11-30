@@ -12,6 +12,7 @@
  * on the last opening at the same moment, exactly one wins and the other is
  * offered the waitlist.
  */
+import { expandPositions } from "../scheduling/qualifications";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { callouts, employeeFacilityAuthorizations, employeePositions, employees, facilities, marketplaceListings, positions, shiftAssignments, shiftClaims, shifts, shiftWaitlists } from "@/db/schema";
@@ -36,7 +37,7 @@ async function employeeReach(db: Db, employeeId: string) {
     db.select({ id: employeePositions.positionId }).from(employeePositions).where(eq(employeePositions.employeeId, employeeId)),
     db.select({ f: employeeFacilityAuthorizations.facilityId }).from(employeeFacilityAuthorizations).where(and(eq(employeeFacilityAuthorizations.employeeId, employeeId), isNull(employeeFacilityAuthorizations.revokedAt))),
   ]);
-  return { emp, positionIds: pos.map((p) => p.id), authorized: new Set(auth.map((a) => a.f)) };
+  return { emp, positionIds: await expandPositions(db, pos.map((p) => p.id)), authorized: new Set(auth.map((a) => a.f)) };
 }
 
 type Reach = Awaited<ReturnType<typeof employeeReach>>;

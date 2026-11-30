@@ -11,6 +11,7 @@
  * Placing pool staff: `pool.manage` (pool manager) or `schedules.manage` at the
  * facility. Every placement runs the same rules engine as any assignment.
  */
+import { positionsThatCanFill } from "./scheduling/qualifications";
 import { and, asc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import {
@@ -223,10 +224,11 @@ export async function poolCandidates(db: Db, actor: Actor, shiftId: string, now 
   if (!s || s.facility.organizationId !== actor.organizationId) throw new NotFoundError("Shift");
   const scope = poolScope(actor);
   if (scope !== "all" && !scope.includes(s.facility.id)) throw new ForbiddenError();
+  const fillers = await positionsThatCanFill(db, actor.organizationId, s.shift.positionId);
   const rows = await db
-    .select({ id: employees.id, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName, home: employees.homeFacilityId })
+    .selectDistinct({ id: employees.id, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName, home: employees.homeFacilityId })
     .from(employees)
-    .innerJoin(employeePositions, and(eq(employeePositions.employeeId, employees.id), eq(employeePositions.positionId, s.shift.positionId)))
+    .innerJoin(employeePositions, and(eq(employeePositions.employeeId, employees.id), inArray(employeePositions.positionId, fillers)))
     .where(
       and(
         eq(employees.organizationId, actor.organizationId),

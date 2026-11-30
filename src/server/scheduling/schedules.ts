@@ -317,6 +317,8 @@ export async function schedulingRoster(db: Db, actor: Actor, facilityId: string,
     ids.length ? db.select().from(employeeAvailability).where(and(inArray(employeeAvailability.employeeId, ids), eq(employeeAvailability.kind, "unavailable"))) : [],
     ids.length ? db.select().from(employeePreferences).where(inArray(employeePreferences.employeeId, ids)) : [],
   ]);
+  const fillsRows = pos.length ? await db.select({ id: positions.id, alsoFills: positions.alsoFills }).from(positions).where(inArray(positions.id, [...new Set(pos.map((p) => p.positionId))])) : [];
+  const alsoFills = new Map(fillsRows.map((r) => [r.id, r.alsoFills ?? []]));
   const today = localDate(now, org.defaultTimezone);
   const threshold = ot?.weeklyThresholdHours ? Number(ot.weeklyThresholdHours) : 40;
   return emps.map((e) => {
@@ -331,6 +333,8 @@ export async function schedulingRoster(db: Db, actor: Actor, facilityId: string,
       isPool: e.isRegionalPool,
       isHome: e.homeFacilityId === facilityId,
       positions: pos.filter((p) => p.employeeId === e.id).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)).map((p) => ({ id: p.positionId, code: p.code })),
+      /** Every job type this person can fill, including ones their job type "also fills". */
+      canFill: [...new Set(pos.filter((p) => p.employeeId === e.id).flatMap((p) => [p.positionId, ...(alsoFills.get(p.positionId) ?? [])]))],
       credentialIssue: myCreds.some((c) => c.status !== "verified" || (c.expiresOn && c.expiresOn < today)),
       hours: { scheduled: h.scheduled, actual: h.actual, projected: h.projected, otherFacilities: Object.entries(h.byFacility).filter(([fid]) => fid !== facilityId).reduce((n, [, v]) => n + v.scheduled, 0) },
       overtimeRisk: (h.projected > threshold ? "over" : h.projected >= threshold - 8 ? "near" : null) as "over" | "near" | null,

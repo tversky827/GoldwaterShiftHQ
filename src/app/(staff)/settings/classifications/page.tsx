@@ -4,6 +4,7 @@ import { requirePermission } from "@/server/context";
 import { listPositions } from "@/server/facilities";
 import { hasOrgWide } from "@/server/rbac/access";
 import { AddClassification } from "./add-classification";
+import { AlsoFillsEditor } from "./also-fills";
 
 export const metadata = { title: "Classifications" };
 export const dynamic = "force-dynamic";
@@ -11,9 +12,12 @@ export const dynamic = "force-dynamic";
 export default async function ClassificationsPage() {
   const actor = await requirePermission("facilities.view");
   const positions = await listPositions(await getDb(), actor);
+  const manage = hasOrgWide(actor, "positions.manage");
+  const nameOf = new Map(positions.map((p) => [p.id, p.code]));
+  const options = positions.map((p) => ({ id: p.id, code: p.code, name: p.name }));
   return (
     <Card>
-      <CardHeader title="Job classifications" description="Organization-wide list. Each facility chooses which of these it schedules." action={hasOrgWide(actor, "positions.manage") && <AddClassification />} />
+      <CardHeader title="Job classifications" description="Organization-wide list. Each facility chooses which of these it schedules." action={manage && <AddClassification />} />
       <div className="pt-3">
         <Table>
           <thead>
@@ -21,6 +25,7 @@ export default async function ClassificationsPage() {
               <Th>Code</Th>
               <Th>Name</Th>
               <Th>Type</Th>
+              <Th>Can also fill</Th>
             </tr>
           </thead>
           <tbody>
@@ -29,6 +34,12 @@ export default async function ClassificationsPage() {
                 <Td className="font-mono text-[13px]">{p.code}</Td>
                 <Td className="font-medium">{p.name}</Td>
                 <Td>{p.isClinical ? <Badge tone="accent">Clinical</Badge> : <Badge>Non-clinical</Badge>}</Td>
+                <Td>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[14px] text-ink-2">{(p.alsoFills ?? []).map((id) => nameOf.get(id)).filter(Boolean).join(", ") || "—"}</span>
+                    {manage && <AlsoFillsEditor position={{ id: p.id, name: p.name, alsoFills: p.alsoFills ?? [] }} options={options} />}
+                  </div>
+                </Td>
               </tr>
             ))}
           </tbody>
