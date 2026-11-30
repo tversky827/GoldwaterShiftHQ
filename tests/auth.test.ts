@@ -66,6 +66,7 @@ describe("employee onboarding", () => {
     await expect(acceptInvitation(db, token, "short")).rejects.toThrow(/10/);
     const session = await acceptInvitation(db, token, "a-strong-password-1");
     expect(await validateSession(db, session.token)).toBe(userId);
+    expect((await db.select().from(users).where(eq(users.id, userId)))[0].lastLoginAt).toBeInstanceOf(Date); // counts as a sign-in
     await expect(acceptInvitation(db, token, "a-strong-password-2")).rejects.toThrow(/invalid or has expired/);
     const inv = await db.select().from(invitations).where(eq(invitations.userId, userId));
     expect(inv.every((i) => i.tokenHash !== token)).toBe(true);

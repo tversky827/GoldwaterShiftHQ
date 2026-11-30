@@ -119,7 +119,8 @@ export async function acceptInvitation(db: Db, token: string, password: string, 
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
     await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.invitation.id));
-    await tx.update(users).set({ passwordHash, status: "active", failedLoginCount: 0, lockedUntil: null }).where(eq(users.id, inv.user.id));
+    // Accepting an invitation signs the person in, so it counts as their first sign-in.
+    await tx.update(users).set({ passwordHash, status: "active", failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, inv.user.id));
     await audit(tx, { organizationId: inv.user.organizationId, actorUserId: inv.user.id, ...meta }, { action: "auth.invitation_accepted", entityType: "user", entityId: inv.user.id });
   });
   return { token: await createSession(db, inv.user.id, meta), userId: inv.user.id };
