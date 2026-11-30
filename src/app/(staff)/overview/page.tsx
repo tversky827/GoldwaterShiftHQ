@@ -19,6 +19,9 @@ export default async function OverviewPage() {
   const db = await getDb();
   const [{ facilities, totals }, week] = await Promise.all([facilityOverview(db, actor), can(actor, "reports.view") ? weekAtAGlance(db, actor) : Promise.resolve(null)]);
   const corporate = hasOrgWide(actor, "facilities.view");
+  const anyTimekeeping = facilities.some((f) => f.hasTimekeeping);
+  const onLeave = facilities.reduce((s, f) => s + f.onLeave, 0);
+  const scope = facilities.length === 1 ? facilities[0].name : corporate ? "all facilities" : "your facilities";
 
   return (
     <>
@@ -38,16 +41,18 @@ export default async function OverviewPage() {
       {totals && (
         <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Stat label="Facilities" value={totals.facilities} />
-          <Stat label="Active staff" value={n(totals.activeStaff)} hint={`${n(totals.prnStaff)} PRN · ${n(totals.poolEmployees)} in regional pool`} />
+          <Stat label="Active staff" value={n(totals.activeStaff)} hint={`${n(totals.prnStaff)} PRN · ${n(totals.poolEmployees)} in regional pool${onLeave ? ` · ${n(onLeave)} on leave not included` : ""}`} />
           <Stat label="Budgeted hours / week" value={n(totals.budgetedWeeklyHours)} hint="Budget" />
-          <Stat label="Actual hours, last 7 days" value={n(totals.actualHoursLast7)} hint="Actual · from timekeeping" />
+          <Stat label="Actual hours, last 7 days" value={anyTimekeeping ? n(totals.actualHoursLast7) : "—"} hint={anyTimekeeping ? "Actual · from timekeeping" : "No timekeeping imported yet"} />
         </div>
       )}
 
       {week && (
         <Link href="/reports?preset=this_week" className="group mb-8 block rounded-2xl border border-black/[0.04] bg-surface p-5 shadow-card transition-shadow hover:shadow-pop">
           <div className="flex items-center justify-between">
-            <div className="text-[15px] font-semibold">This week</div>
+            <div className="text-[15px] font-semibold">
+              This week <span className="font-normal text-muted">· {scope}, every job type</span>
+            </div>
             <span className="inline-flex items-center gap-1 text-[13px] font-medium text-accent">
               Reports <ArrowUpRight className="size-4" />
             </span>
@@ -57,14 +62,14 @@ export default async function OverviewPage() {
               <dt className="text-[12px] text-faint">Openings filled</dt>
               <dd className="tabular mt-0.5 text-[22px] font-semibold">{week.totals.fillRate === null ? "—" : `${week.totals.fillRate}%`}</dd>
               <dd className="text-[12px] text-muted">
-                {n(week.totals.requiredSlots - week.totals.filledSlots)} still open
+                {n(week.totals.requiredSlots - week.totals.filledSlots)} of {n(week.totals.requiredSlots)} openings still open
               </dd>
             </div>
             <div>
-              <dt className="text-[12px] text-faint">Scheduled vs budget</dt>
+              <dt className="text-[12px] text-faint">Assigned vs budget</dt>
               <dd className="tabular mt-0.5 text-[22px] font-semibold">{week.totals.scheduledVsBudget === null ? "—" : `${week.totals.scheduledVsBudget}%`}</dd>
               <dd className="text-[12px] text-muted">
-                {n(week.totals.scheduledHours)} of {n(week.totals.budgetHoursScheduledFacilities)} h{week.totals.facilitiesScheduled < week.totals.facilitiesTotal ? ` · ${week.totals.facilitiesScheduled} of ${week.totals.facilitiesTotal} facilities scheduled` : ""}
+                {n(week.totals.scheduledHours)} of {n(week.totals.budgetHoursScheduledFacilities)} budgeted h have someone assigned{week.totals.facilitiesScheduled < week.totals.facilitiesTotal ? ` · week built at ${week.totals.facilitiesScheduled} of ${week.totals.facilitiesTotal} facilities` : ""}
               </dd>
             </div>
             <div>
@@ -93,7 +98,7 @@ export default async function OverviewPage() {
                   <div className="min-w-0">
                     <div className="truncate text-[17px] font-semibold tracking-tight">{f.name}</div>
                     <div className="mt-0.5 text-[13px] text-muted">
-                      {[f.city, f.state].filter(Boolean).join(", ")} · {timezoneShort(f.timezone)}
+                      {[[f.city, f.state].filter(Boolean).join(", "), timezoneShort(f.timezone)].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                   <ArrowUpRight className="size-4 shrink-0 text-faint transition-colors group-hover:text-accent" />
@@ -130,7 +135,6 @@ export default async function OverviewPage() {
           })}
         </div>
       )}
-      <p className="mt-8 text-[13px] text-faint">Coverage, open shifts and projected overtime appear here once schedules are built (next release).</p>
     </>
   );
 }

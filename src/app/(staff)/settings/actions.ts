@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui/action-form";
 import { runAction } from "@/server/context";
-import { createPosition, positionInput, setPositionAlsoFills } from "@/server/facilities";
+import { createPosition, positionInput, renamePosition, setPositionAlsoFills } from "@/server/facilities";
 import { importAodStructure, saveMapping, syncNow, testConnection, type Provider } from "@/server/integrations";
 import { appBaseUrl } from "@/server/integrations/config";
 import { grantRole, inviteUser, inviteUserInput, resendInvitation, revokeRole, setRolePermissions, setUserDisabled } from "@/server/users";
@@ -124,7 +124,9 @@ export async function createPositionAction(_: FormState, fd: FormData): Promise<
 
 export async function setAlsoFillsAction(_: FormState, fd: FormData): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
-    await setPositionAlsoFills(db, actor, audit, String(fd.get("positionId")), fd.getAll("fills").map(String));
+    const id = String(fd.get("positionId"));
+    if (fd.get("name") !== null) await renamePosition(db, actor, audit, id, String(fd.get("name")));
+    await setPositionAlsoFills(db, actor, audit, id, fd.getAll("fills").map(String));
     return { ok: true, message: "Saved." };
   });
   revalidatePath("/settings/classifications");

@@ -37,7 +37,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         <Stat label="Fill rate" value={p(t.fillRate)} hint={`${n(t.filledSlots)} of ${n(t.requiredSlots)} openings`} />
-        <Stat label="Scheduled vs budget" value={p(t.scheduledVsBudget)} hint={t.facilitiesScheduled < t.facilitiesTotal ? `${n(t.scheduledHours)} of ${n(t.budgetHoursScheduledFacilities)} h · ${t.facilitiesScheduled} of ${t.facilitiesTotal} facilities scheduled` : `${n(t.scheduledHours)} of ${n(t.budgetHours)} h`} />
+        <Stat label="Assigned vs budget" value={p(t.scheduledVsBudget)} hint={t.facilitiesScheduled < t.facilitiesTotal ? `${n(t.scheduledHours)} of ${n(t.budgetHoursScheduledFacilities)} budgeted h assigned · week built at ${t.facilitiesScheduled} of ${t.facilitiesTotal} facilities` : `${n(t.scheduledHours)} of ${n(t.budgetHours)} budgeted h assigned`} />
         <Stat label="Clocked vs scheduled" value={r.timekeepingAvailable ? p(t.clockedVsScheduled) : "—"} hint={r.timekeepingAvailable ? `${n(t.clockedHoursScheduledFacilities)} h clocked where scheduled` : "No timekeeping for this period"} />
         <Stat label="Overtime (estimate)" value={`${n(t.overtimeHours, 1)} h`} tone={t.overtimeHours ? "caution" : undefined} hint={`${t.overtimePeople} ${t.overtimePeople === 1 ? "person" : "people"}${r.rulesConfirmed ? "" : " · example rule"}`} />
         <Stat label="Time to fill (median)" value={dur(t.medianHoursToFill)} hint={`${n(t.listingsFilled)} of ${n(t.listingsPublished)} open shifts filled`} />

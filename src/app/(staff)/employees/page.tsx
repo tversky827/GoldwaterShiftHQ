@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
 import { Avatar, Badge, Card, EmptyState, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui/primitives";
 import { getDb } from "@/db";
-import { departments, positions } from "@/db/schema";
+import { departments, employeePositions, positions } from "@/db/schema";
 import { EMPLOYMENT_TYPE_LABEL, STATUS_LABEL } from "@/lib/format";
 import { requirePermission } from "@/server/context";
 import { listEmployees, type EmployeeFilters } from "@/server/employees";
@@ -32,7 +32,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   const [result, facilities, posList] = await Promise.all([
     listEmployees(db, actor, filters),
     listFacilities(db, actor),
-    db.select().from(positions).where(eq(positions.organizationId, actor.organizationId)).orderBy(asc(positions.sortOrder)),
+    // Only job types someone actually holds (keeps the filter short).
+    db.selectDistinct({ id: positions.id, code: positions.code, name: positions.name, sortOrder: positions.sortOrder }).from(positions).innerJoin(employeePositions, eq(employeePositions.positionId, positions.id)).where(eq(positions.organizationId, actor.organizationId)).orderBy(asc(positions.sortOrder), asc(positions.name)),
   ]);
   const depts = filters.facilityId ? await db.select().from(departments).where(eq(departments.facilityId, filters.facilityId)).orderBy(asc(departments.sortOrder)) : [];
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));

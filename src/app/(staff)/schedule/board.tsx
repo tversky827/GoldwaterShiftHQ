@@ -149,7 +149,7 @@ export function ScheduleBoard(props: {
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[14px] text-muted">
               <Badge tone={props.schedule.status === "published" ? "positive" : "neutral"}>{props.schedule.status === "published" ? "Published" : "Draft"}</Badge>
               <span className="tabular">
-                {props.totals.filled}/{props.totals.required} filled · {props.totals.open} open · {pct}% covered
+                {props.tabs.find((t) => t.id === props.filters.pos)?.name ?? "All"}, this week: {props.totals.filled}/{props.totals.required} filled · {props.totals.open} open · {pct}% covered
               </span>
             </div>
           )}

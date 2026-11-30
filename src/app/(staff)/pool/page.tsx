@@ -41,7 +41,11 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
       <Card>
         <CardHeader title="Where help is needed" description="Unfilled shifts in the next 7 days that pool staff are qualified for." />
         {d.needs.length === 0 ? (
-          <EmptyState icon={<Users />} title="Every shift is covered" description="No unfilled shifts in the next 7 days for positions the pool covers." />
+          d.totals.members === 0 ? (
+            <EmptyState icon={<Users />} title="No pool staff yet" description="Add employees to the regional pool to see where they could help. Until then there's no pool coverage to show." />
+          ) : (
+            <EmptyState icon={<Users />} title="Every shift is covered" description="No unfilled shifts in the next 7 days for positions the pool covers." />
+          )
         ) : (
           <>
             {facilities.some((f) => f.openSlots) && (

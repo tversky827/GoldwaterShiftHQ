@@ -232,6 +232,20 @@ export async function createPosition(db: Db, actor: Actor, ctx: AuditContext, in
   });
 }
 
+/** Renames a job type (code stays; it's what imports and mappings match on). */
+export async function renamePosition(db: Db, actor: Actor, ctx: AuditContext, positionId: string, name: string) {
+  assertCan(actor, "positions.manage");
+  const clean = name.trim();
+  if (clean.length < 2 || clean.length > 80) throw new AppError("Enter a name between 2 and 80 characters.");
+  const [p] = await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.organizationId, actor.organizationId)));
+  if (!p) throw new NotFoundError("Classification");
+  if (p.name === clean) return;
+  await db.transaction(async (tx) => {
+    await tx.update(positions).set({ name: clean }).where(eq(positions.id, positionId));
+    await audit(tx, ctx, { action: "position.renamed", entityType: "position", entityId: positionId, before: { name: p.name }, after: { name: clean } });
+  });
+}
+
 /** Sets which other job types this one can fill (e.g. RN -> Nurse). */
 export async function setPositionAlsoFills(db: Db, actor: Actor, ctx: AuditContext, positionId: string, fills: string[]) {
   assertCan(actor, "positions.manage");

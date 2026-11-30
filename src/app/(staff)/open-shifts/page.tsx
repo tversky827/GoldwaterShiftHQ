@@ -77,7 +77,7 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
         <Stat label="Listed now" value={live.length} hint={`${live.reduce((s, l) => s + Math.max(0, l.requiredCount - l.filled), 0)} openings`} />
         <Stat label="Needs your review" value={review} tone={review ? "caution" : undefined} hint={swapsEnabled() ? "Pick-ups and swaps" : "Pick-ups"} />
         <Stat label="Callouts needing coverage" value={openCallouts.length} tone={openCallouts.length ? "critical" : undefined} />
-        <Stat label="Unlisted openings" value={unlisted.reduce((s, u) => s + u.open, 0)} hint="Next 14 days" />
+        <Stat label="Unlisted openings" value={unlisted.reduce((s, u) => s + u.open, 0)} hint={`${facility.name} · next 14 days`} />
       </div>
 
       {review > 0 && (

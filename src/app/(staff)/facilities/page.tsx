@@ -47,7 +47,7 @@ export default async function FacilitiesPage() {
                       {!f.isActive && <Badge>Inactive</Badge>}
                     </div>
                     <div className="text-[13px] text-muted">
-                      {[f.city, f.state].filter(Boolean).join(", ") || "No address"} · {timezoneShort(f.timezone)}
+                      {[[f.city, f.state].filter(Boolean).join(", "), timezoneShort(f.timezone)].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                   <div className="hidden text-right text-[13px] text-muted sm:block">
