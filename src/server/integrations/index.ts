@@ -92,6 +92,13 @@ export async function testConnection(db: Db, actor: Actor, ctx: AuditContext, pr
 
 export type DisplayStatus = "connected" | "needs_attention" | "disconnected" | "syncing";
 
+/** Creates facilities, departments and job types from AOD work groups (see aod/structure.ts). */
+export async function importAodStructure(db: Db, actor: Actor, ctx: AuditContext) {
+  requireIntegrationAccess(actor, true);
+  const { importStructureFromAod } = await import("./aod/structure");
+  return importStructureFromAod(db, actor, ctx, await aodSource(db, actor.organizationId));
+}
+
 export async function integrationOverview(db: Db, actor: Actor) {
   requireIntegrationAccess(actor);
   const orgId = actor.organizationId;

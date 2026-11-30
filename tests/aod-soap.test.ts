@@ -30,8 +30,8 @@ describe("AOD SOAP (CC1) client", () => {
   it("reads arrays in both reference (href/id) and inline styles", () => {
     const a = parseSoapReturn(EMPLOYEES_HREF) as Record<string, string>[];
     expect(a.map(mapAodEmployee)).toEqual([
-      { aodId: "5001", employeeNumber: "1042", badgeNumber: "77", firstName: "Ana", lastName: "Diaz", active: true, homeFacility: "Maple Grove", isMock: false },
-      { aodId: "5002", employeeNumber: "1043", badgeNumber: undefined, firstName: "Bo", lastName: "Lee", active: false, homeFacility: "Cedar Ridge", isMock: false },
+      { aodId: "5001", employeeNumber: "1042", badgeNumber: "77", firstName: "Ana", lastName: "Diaz", active: true, homeFacility: "Maple Grove", department: "Nursing", jobTitle: "CNA", isMock: false },
+      { aodId: "5002", employeeNumber: "1043", badgeNumber: undefined, firstName: "Bo", lastName: "Lee", active: false, homeFacility: "Cedar Ridge", department: "Dietary Department", jobTitle: "Cook", isMock: false },
     ]);
     const b = parseSoapReturn(EMPLOYEES_INLINE) as Record<string, string>[];
     expect(mapAodEmployee(b[0])).toMatchObject({ employeeNumber: "1042", active: true });

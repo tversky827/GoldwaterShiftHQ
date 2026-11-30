@@ -2,7 +2,7 @@
 
 import { ActionButton, ActionForm } from "@/components/ui/action-form";
 import { SelectField, TextField } from "@/components/ui/fields";
-import { saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { importAodStructureAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
 
 export function ConnectionButtons({ provider, canSync }: { provider: "paycor" | "aod"; canSync: boolean }) {
   return (
@@ -11,6 +11,10 @@ export function ConnectionButtons({ provider, canSync }: { provider: "paycor" | 
       {canSync && <ActionButton action={syncNowAction} label="Sync now" pendingLabel="Syncing…" hidden={{ provider }} />}
     </div>
   );
+}
+
+export function ImportStructureButton() {
+  return <ActionButton action={importAodStructureAction} label="Import facilities from AOD" pendingLabel="Importing…" variant="outline" />;
 }
 
 export function MapValueForm({

@@ -146,7 +146,24 @@ export function aodFacilityFromWorkgroup(wg: string): string | undefined {
   return first && !/^\*\*.*\*\*$/.test(first) ? first : undefined;
 }
 
+const isPlaceholder = (v?: string) => !v || /^\*\*.*\*\*$/.test(v.trim());
+
+/**
+ * Splits "Facility-Department-Job-Supervisor". Job titles can contain a hyphen
+ * ("RN/LPN In-service Director"), so the job is everything between the
+ * department and the last segment. The supervisor (last segment) is dropped.
+ */
+export function parseAodWorkgroup(wg: string): { facility?: string; department?: string; jobTitle?: string } {
+  const p = wg.split("-").map((x) => x.trim());
+  const facility = aodFacilityFromWorkgroup(wg);
+  if (p.length < 3) return { facility, department: isPlaceholder(p[1]) ? undefined : p[1] };
+  const department = isPlaceholder(p[1]) ? undefined : p[1];
+  const job = (p.length >= 4 ? p.slice(2, -1) : p.slice(2)).join("-").trim();
+  return { facility, department, jobTitle: isPlaceholder(job) ? undefined : job };
+}
+
 export function mapAodEmployee(r: Node): AodEmployee {
+  const wg = parseAodWorkgroup(text(r.WGDescr));
   const badge = text(r.Badge);
   return {
     aodId: text(r.Filekey),
@@ -155,7 +172,9 @@ export function mapAodEmployee(r: Node): AodEmployee {
     firstName: text(r.FirstName),
     lastName: text(r.LastName),
     active: text(r.ActiveStatus) === "0",
-    homeFacility: aodFacilityFromWorkgroup(text(r.WGDescr)),
+    homeFacility: wg.facility,
+    department: wg.department,
+    jobTitle: wg.jobTitle,
     isMock: false,
   };
 }

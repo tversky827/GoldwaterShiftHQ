@@ -12,7 +12,7 @@ import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
 import { hasOrgWide } from "@/server/rbac/access";
-import { ConnectionButtons, MapValueForm } from "./integration-controls";
+import { ConnectionButtons, ImportStructureButton, MapValueForm } from "./integration-controls";
 
 export const metadata = { title: "Integrations" };
 export const dynamic = "force-dynamic";
@@ -107,6 +107,13 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   </dl>
                   {s.lastFailureMessage && s.status !== "connected" && <div className="rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">{s.lastFailureMessage}</div>}
                   {manage && <ConnectionButtons provider={s.provider} canSync />}
+                  {s.provider === "aod" && o.aod.mode === "soap" && manage && (
+                    <div className="space-y-2 border-t border-line pt-4">
+                      <div className="text-[14px] font-medium">Set up facilities from Attendance on Demand</div>
+                      <p className="text-[13px] text-muted">Adds each AOD facility with its departments and job types. Only names of facilities, departments and jobs are used. Running it again adds only what’s new.</p>
+                      <ImportStructureButton />
+                    </div>
+                  )}
 
                   {s.provider === "paycor" && o.paycor.mode !== "demo" && manage && (
                     <form method="post" action="/api/integrations/paycor/connect" className="space-y-2 border-t border-line pt-4">

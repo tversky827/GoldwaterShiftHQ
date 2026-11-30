@@ -10,6 +10,9 @@ export interface AodEmployee {
   lastName: string;
   active: boolean;
   homeFacility?: string;
+  /** Department and job from the AOD work group (never the supervisor). */
+  department?: string;
+  jobTitle?: string;
   isMock: boolean;
 }
 

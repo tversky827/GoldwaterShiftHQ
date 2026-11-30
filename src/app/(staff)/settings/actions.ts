@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui/action-form";
 import { runAction } from "@/server/context";
 import { createPosition, positionInput } from "@/server/facilities";
-import { saveMapping, syncNow, testConnection, type Provider } from "@/server/integrations";
+import { importAodStructure, saveMapping, syncNow, testConnection, type Provider } from "@/server/integrations";
 import { appBaseUrl } from "@/server/integrations/config";
 import { grantRole, inviteUser, inviteUserInput, resendInvitation, revokeRole, setRolePermissions, setUserDisabled } from "@/server/users";
 import { parseForm } from "@/server/validation";
@@ -82,6 +82,16 @@ export async function syncNowAction(_: FormState, fd: FormData): Promise<FormSta
   });
   revalidatePath("/settings/integrations");
   revalidatePath("/employees");
+  return res;
+}
+
+export async function importAodStructureAction(_: FormState): Promise<FormState> {
+  const res = await runAction(async ({ db, actor, audit }) => {
+    const r = await importAodStructure(db, actor, audit);
+    return { ok: true, message: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  revalidatePath("/facilities");
   return res;
 }
 
