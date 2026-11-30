@@ -32,3 +32,11 @@ defaults from recent clock-in patterns; confirm per building.
 Notes from the owner's planning:
 - Toluca CNAs are budgeted on 8-hour shifts, though recent clock data shows many 15–16 hour shifts.
 - Fractions (PH AM 2.25, PON NOC 2.33, ROS NOC 1.58): decide from AOD punches whether it's an extra short shift or the same nurses running over.
+
+## Decisions on the fractions (owner, 2026-11-30, from 2 weeks of AOD punches with lunch gaps joined)
+- **Peoria Heights day nurses (2.25):** the same 2 nurses usually run ~1.5 h over, so 2 nurses **6a–7:30p** ("AM 13.5").
+- **Roseville night nurses (1.58):** a second nurse usually works a short evening shift, so 1 × NOC 6p–6a **+ 1 × 6p–10p**.
+- **Pontiac night nurses (2.33):** 2 × NOC 6p–6a **+ 1 × 6p–10p**.
+
+The import file is `docs/staffing/goldwater-staffing.csv` (Facilities → Import staffing). Nurse rows are
+"Filled by RN, LPN". `tests/goldwater-staffing-file.test.ts` checks it imports and matches these totals.

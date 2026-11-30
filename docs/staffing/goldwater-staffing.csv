@@ -1,0 +1,60 @@
+Facility,Job type,Shift,Start,End,People,Days,Filled by
+Bloomington,CNA,AM 12,6:00 AM,6:00 PM,8,All,
+Bloomington,CNA,6-10,6:00 PM,10:00 PM,1,All,
+Bloomington,CNA,NOC 12,6:00 PM,6:00 AM,4,All,
+Bloomington,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Bloomington,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Bloomington,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Clinton,CNA,AM 12,6:00 AM,6:00 PM,10,All,
+Clinton,CNA,6-10,6:00 PM,10:00 PM,4,All,
+Clinton,CNA,NOC 12,6:00 PM,6:00 AM,6,All,
+Clinton,Nurse,AM 12,6:00 AM,6:00 PM,4,All,"RN, LPN"
+Clinton,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Clinton,Nurse,NOC 12,6:00 PM,6:00 AM,3,All,"RN, LPN"
+Danville,CNA,AM 12,6:00 AM,6:00 PM,8,All,
+Danville,CNA,6-10,6:00 PM,10:00 PM,1,All,
+Danville,CNA,NOC 12,6:00 PM,6:00 AM,5,All,
+Danville,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Danville,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Gibson City,CNA,Evening 8,1:00 PM,9:00 PM,6,All,
+Gibson City,CNA,Day 8,5:00 AM,1:00 PM,5,All,
+Gibson City,CNA,Night 8,9:00 PM,5:00 AM,3,All,
+Gibson City,Nurse,Evening 8,1:00 PM,9:00 PM,2,All,"RN, LPN"
+Gibson City,Nurse,Day 8,5:00 AM,1:00 PM,2,All,"RN, LPN"
+Gibson City,Nurse,Night 8,9:00 PM,5:00 AM,1,All,"RN, LPN"
+Marseilles,CNA,AM 12,6:00 AM,6:00 PM,5,All,
+Marseilles,CNA,NOC 12,6:00 PM,6:00 AM,4,All,
+Marseilles,Nurse,AM 12,6:00 AM,6:00 PM,2,All,"RN, LPN"
+Marseilles,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Peoria Heights,CNA,AM 12,6:00 AM,6:00 PM,5,All,
+Peoria Heights,CNA,6-10,6:00 PM,10:00 PM,2,All,
+Peoria Heights,CNA,NOC 12,6:00 PM,6:00 AM,3,All,
+Peoria Heights,Nurse,AM 13.5,6:00 AM,7:30 PM,2,All,"RN, LPN"
+Peoria Heights,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Pontiac,CNA,AM 12,6:00 AM,6:00 PM,8,All,
+Pontiac,CNA,6-10,6:00 PM,10:00 PM,3,All,
+Pontiac,CNA,NOC 12,6:00 PM,6:00 AM,4,All,
+Pontiac,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Pontiac,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Pontiac,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Princeton,CNA,Evening 8,1:30 PM,9:30 PM,6,All,
+Princeton,CNA,Day 8,5:30 AM,1:30 PM,7,All,
+Princeton,CNA,Night 8,9:30 PM,5:30 AM,4,All,
+Princeton,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Princeton,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Roseville,CNA,AM 12,6:00 AM,6:00 PM,4,All,
+Roseville,CNA,NOC 12,6:00 PM,6:00 AM,3,All,
+Roseville,Nurse,AM 12,6:00 AM,6:00 PM,2,All,"RN, LPN"
+Roseville,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Roseville,Nurse,NOC 12,6:00 PM,6:00 AM,1,All,"RN, LPN"
+Spring Valley,CNA,Night 8,10:00 PM,6:00 AM,4,All,
+Spring Valley,CNA,Evening 8,2:00 PM,10:00 PM,7,All,
+Spring Valley,CNA,Day 8,6:00 AM,2:00 PM,7,All,
+Spring Valley,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Spring Valley,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Spring Valley,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
+Toluca,CNA,Night 8,10:00 PM,6:00 AM,3,All,
+Toluca,CNA,Evening 8,2:00 PM,10:00 PM,6,All,
+Toluca,CNA,Day 8,6:00 AM,2:00 PM,6,All,
+Toluca,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Toluca,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
