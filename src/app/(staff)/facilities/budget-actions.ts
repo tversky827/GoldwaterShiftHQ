@@ -50,3 +50,18 @@ export async function copyBudgetAction(_: FormState, fd: FormData): Promise<Form
   if (!r.ok) return r;
   redirect(`/facilities/${target}/budgets/${dest}`);
 }
+
+export async function importStaffingAction(_: FormState, fd: FormData): Promise<FormState> {
+  const file = fd.get("file");
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose a .csv or .xlsx file." };
+  if (file.size > 2_000_000) return { ok: false, error: "That file is too large (limit 2 MB)." };
+  const { importStaffing, rowsFromTable, tableFromFile } = await import("@/server/scheduling/staffing-import");
+  const res = await runAction(async ({ db, actor, audit }) => {
+    const { rows, errors } = rowsFromTable(await tableFromFile(file.name, await file.arrayBuffer()));
+    if (errors.length) return { ok: false, error: `Nothing was imported. Please fix: ${errors.slice(0, 8).join(" ")}${errors.length > 8 ? ` (and ${errors.length - 8} more)` : ""}` };
+    const r = await importStaffing(db, actor, audit, rows);
+    return { ok: true, message: r.message };
+  });
+  revalidatePath("/facilities");
+  return res;
+}

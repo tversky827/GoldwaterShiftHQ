@@ -1,0 +1,6 @@
+Facility,Job type,Shift,Start,End,People,Days,Filled by
+Bloomington,CNA,AM 12,6:00 AM,6:00 PM,8,All,
+Bloomington,CNA,6-10,6:00 PM,10:00 PM,1,All,
+Bloomington,CNA,NOC 12,6:00 PM,6:00 AM,4,All,
+Bloomington,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
+Bloomington,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"

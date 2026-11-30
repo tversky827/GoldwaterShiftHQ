@@ -7,6 +7,7 @@ import { timezoneShort } from "@/lib/format";
 import { requirePermission } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { hasOrgWide } from "@/server/rbac/access";
+import { ImportStaffing } from "./import-staffing";
 
 export const metadata = { title: "Facilities" };
 export const dynamic = "force-dynamic";
@@ -22,9 +23,12 @@ export default async function FacilitiesPage() {
         subtitle={`${facilities.length} ${facilities.length === 1 ? "facility" : "facilities"}`}
         action={
           canAdd ? (
-            <Button asChild>
-              <Link href="/facilities/new">Add facility</Link>
-            </Button>
+            <div className="flex gap-2">
+              <ImportStaffing />
+              <Button asChild>
+                <Link href="/facilities/new">Add facility</Link>
+              </Button>
+            </div>
           ) : undefined
         }
       />
