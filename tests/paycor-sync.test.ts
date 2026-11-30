@@ -143,6 +143,7 @@ describe("Paycor employee sync", () => {
   it("normalizes employment classes", () => {
     expect(normalizeEmploymentType("Full Time")).toBe("full_time");
     expect(normalizeEmploymentType("Part-Time")).toBe("part_time");
+    expect(normalizeEmploymentType("Casual")).toBe("prn");
     expect(normalizeEmploymentType("PRN")).toBe("prn");
     expect(normalizeEmploymentType("Per Diem")).toBe("prn");
     expect(normalizeEmploymentType(undefined)).toBe("unknown");

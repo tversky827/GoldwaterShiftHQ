@@ -22,8 +22,38 @@ export const DEFAULT_RULES: Omit<R, "organizationId">[] = [
   { ruleType: "availability", name: "Respect employee availability", outcome: "warning", overridable: true, params: {}, priority: 100 },
 ];
 
-export async function seedDefaultRules(db: Db, organizationId: string) {
-  for (const r of DEFAULT_RULES) {
+type OtInsert = typeof overtimeRules.$inferInsert;
+export interface RuleProfile {
+  label: string;
+  rules: Partial<Record<string, Partial<Pick<R, "outcome" | "overridable" | "isActive" | "params">>>>;
+  overtime: Partial<Pick<OtInsert, "weeklyThresholdHours" | "warningAtHours" | "workweekStartDay" | "outcome" | "overridable">>;
+}
+
+/**
+ * An organization's own answers, applied when its rules are first created
+ * (bootstrap --rules <name>). They still show as "unconfirmed" until a
+ * Corporate Admin clicks Confirm in Settings > Rules.
+ */
+export const RULE_PROFILES: Record<string, RuleProfile> = {
+  // Owner's answers, 2026-11-30.
+  goldwater: {
+    label: "Goldwater Care (owner's answers, 2026-11-30)",
+    rules: {
+      min_rest_hours: { isActive: false }, // no minimum-rest check
+      max_daily_hours: { outcome: "hard_block", overridable: true, params: { hours: 16 } },
+      max_weekly_hours: { isActive: false }, // no weekly maximum; only the overtime warning
+      max_consecutive_days: { outcome: "warning", params: { days: 5 } },
+      employment_classification: { isActive: false }, // no part-time hours guideline
+      availability: { outcome: "warning" },
+    },
+    // Overtime after 40 h in a Sunday-Saturday workweek: warning only, no early heads-up.
+    overtime: { weeklyThresholdHours: "40", warningAtHours: null, workweekStartDay: 0, outcome: "warning", overridable: true },
+  },
+};
+
+export async function seedDefaultRules(db: Db, organizationId: string, profile?: RuleProfile) {
+  for (const base of DEFAULT_RULES) {
+    const r = { ...base, ...(profile?.rules[base.ruleType] ?? {}) };
     const [existing] = await db
       .select({ id: schedulingRules.id })
       .from(schedulingRules)
@@ -40,6 +70,7 @@ export async function seedDefaultRules(db: Db, organizationId: string) {
       workweekStartDay: 0,
       outcome: "approval_required",
       overridable: true,
+      ...(profile?.overtime ?? {}),
     });
   }
 }

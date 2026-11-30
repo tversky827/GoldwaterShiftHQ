@@ -2,7 +2,8 @@
  * Production bootstrap: creates the organization, default roles and the first
  * Corporate Admin, and prints a one-time invitation link. No demo data.
  *
- *   npm run bootstrap -- --org "Goldwater Care" --email you@company.com --name "Your Name"
+ *   npm run bootstrap -- --org "Goldwater Care" --email you@company.com --name "Your Name" --rules goldwater
+ * --rules picks a starting rule profile (src/db/seed/rules.ts RULE_PROFILES); omit for the examples.
  */
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((a) => { const [k, ...v] = a.trim().split(" "); return [k, v.join(" ").replace(/^"|"$/g, "")]; }));
 if (!args.org || !args.email || !args.name) {
@@ -19,8 +20,14 @@ const db = await getDb();
 let [org] = await db.select().from(organizations).where(eq(organizations.name, args.org));
 if (!org) [org] = await db.insert(organizations).values({ name: args.org }).returning();
 const roleIds = await seedDefaultRoles(db, org.id);
-const { seedDefaultRules } = await import("../src/db/seed/rules.ts");
-await seedDefaultRules(db, org.id);
+const { seedDefaultRules, RULE_PROFILES } = await import("../src/db/seed/rules.ts");
+const profile = args.rules ? RULE_PROFILES[args.rules] : undefined;
+if (args.rules && !profile) {
+  console.error(`Unknown --rules profile "${args.rules}". Available: ${Object.keys(RULE_PROFILES).join(", ")}`);
+  process.exit(1);
+}
+await seedDefaultRules(db, org.id, profile);
+if (profile) console.log(`Starting rules: ${profile.label} (confirm them in Settings > Rules).`);
 let [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${args.email.toLowerCase()}`);
 if (!u) {
   [u] = await db.insert(users).values({ organizationId: org.id, email: args.email.toLowerCase(), displayName: args.name, status: "invited" }).returning();

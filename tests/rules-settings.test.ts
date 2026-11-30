@@ -67,3 +67,29 @@ describe("employee availability", () => {
     await expect(saveMyAvailability(db, emp, ctxFor(emp), { unavailableDays: [], maxWeeklyHours: 200, preferredShiftCodes: [], preferredFacilityIds: [] })).rejects.toThrow(/between/);
   });
 });
+
+describe("starting rule profiles", () => {
+  it("the Goldwater profile applies the owner's answers to a new organization, unconfirmed", async () => {
+    const { organizations, overtimeRules } = await import("@/db/schema");
+    const { RULE_PROFILES, seedDefaultRules } = await import("@/db/seed/rules");
+    const [org] = await db.insert(organizations).values({ name: "Profile Test Org" }).returning();
+    await seedDefaultRules(db, org.id, RULE_PROFILES.goldwater);
+    const rules = await db.select().from(schedulingRules).where(eq(schedulingRules.organizationId, org.id));
+    const by = Object.fromEntries(rules.map((r) => [r.ruleType, r]));
+    expect(by.min_rest_hours.isActive).toBe(false);
+    expect(by.max_weekly_hours.isActive).toBe(false);
+    expect(by.employment_classification.isActive).toBe(false);
+    expect(by.max_daily_hours).toMatchObject({ isActive: true, outcome: "hard_block", overridable: true, params: { hours: 16 } });
+    expect(by.max_consecutive_days).toMatchObject({ isActive: true, outcome: "warning", params: { days: 5 } });
+    expect(by.overlapping_shifts).toMatchObject({ isActive: true, outcome: "hard_block", overridable: false });
+    expect(rules.every((r) => r.confirmedAt === null)).toBe(true);
+    const [ot] = await db.select().from(overtimeRules).where(eq(overtimeRules.organizationId, org.id));
+    expect(ot).toMatchObject({ outcome: "warning", warningAtHours: null, workweekStartDay: 0 });
+    expect(Number(ot.weeklyThresholdHours)).toBe(40);
+    // Re-running (e.g. bootstrap again) never overwrites later edits.
+    await db.update(schedulingRules).set({ params: { days: 7 } }).where(eq(schedulingRules.id, by.max_consecutive_days.id));
+    await seedDefaultRules(db, org.id, RULE_PROFILES.goldwater);
+    const [again] = await db.select().from(schedulingRules).where(eq(schedulingRules.id, by.max_consecutive_days.id));
+    expect(again.params).toEqual({ days: 7 });
+  });
+});

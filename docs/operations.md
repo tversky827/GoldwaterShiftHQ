@@ -33,7 +33,7 @@ Known, accepted limits:
    ```
 3. **Create the organization and the first Corporate Admin** (prints a one-time invitation link):
    ```bash
-   DATABASE_URL=<owner> npm run bootstrap -- --org "Goldwater Care" --email you@goldwatercare.com --name "Your Name"
+   DATABASE_URL=<owner> npm run bootstrap -- --org "Goldwater Care" --email you@goldwatercare.com --name "Your Name" --rules goldwater
    ```
 4. **Create the restricted app login** (row-level security applies to it):
    ```bash

@@ -41,7 +41,7 @@ const STALE_RUN_MS = 30 * 60 * 1000;
 export function normalizeEmploymentType(raw?: string): "full_time" | "part_time" | "prn" | "temporary" | "unknown" {
   const s = (raw ?? "").toLowerCase();
   if (!s) return "unknown";
-  if (s.includes("prn") || s.includes("per diem") || s.includes("perdiem") || s.includes("as needed")) return "prn";
+  if (s.includes("prn") || s.includes("per diem") || s.includes("perdiem") || s.includes("as needed") || s.includes("casual")) return "prn"; // owner: Paycor "Casual" = PRN
   if (s.includes("part")) return "part_time";
   if (s.includes("full")) return "full_time";
   if (s.includes("temp") || s.includes("seasonal")) return "temporary";
