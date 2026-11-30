@@ -68,7 +68,8 @@ The app keeps them apart with the setting `PAYCOR_MODE` (`sandbox` or `productio
 3. Fill in:
    - **Name:** `GoldwaterShiftHQ`
    - **Description:** "Internal workforce scheduling platform for our SNF facilities. Read-only sync of employee, status, job, and location data."
-   - **Type** (if asked): an internal or customer app, *not* a marketplace/partner app. If unsure, stop and tell Claude what choices are offered.
+   - **Category:** choose **General** (not Reporting, not Data Import; Data Import is for sending data *into* Paycor).
+   - **Application type:** choose **Standard** (employee + legal entity APIs, activated by an admin once per legal entity). Not "Legal Entity" (company-level APIs only) or "Employee" (each employee connects individually). Confirmed in the sandbox portal, 2026-11-30.
 4. Save.
 
 **You should see:** the app's detail page, likely with tabs such as **General**, **Data Access / Scopes**, **Credentials / Secrets**, and **Redirect URIs**.
