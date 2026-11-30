@@ -13,6 +13,8 @@ import {
   assignAction,
   copyWeekAction,
   decideApprovalAction,
+  decideExtraShiftAction,
+  requestExtraShiftAction,
   generateWeekAction,
   publishAction,
   repeatWeekAction,
@@ -29,6 +31,7 @@ interface RosterEntry {
   hours: { scheduled: number; actual: number; projected: number; otherFacilities: number };
   overtimeRisk: "over" | "near" | null; unavailableDays: number[]; maxWeeklyHours: string | null;
 }
+interface ExtraRequest { id: string; status: string; date: string; count: number; shift: string; position: string; reason: string; note: string; requestedBy: string; decisionReason: string | null }
 interface Approval { id: string; employee: string; startsAt: string; position: string; requestedBy: string; reasons: string[] }
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -61,7 +64,8 @@ export function ScheduleBoard(props: {
   totals: { required: number; filled: number; open: number };
   roster: RosterEntry[];
   approvals: Approval[];
-  permissions: { manage: boolean; publish: boolean; approve: boolean };
+  extraRequests: ExtraRequest[];
+  permissions: { manage: boolean; publish: boolean; approve: boolean; addExtra: boolean };
   rulesConfirmed: boolean;
 }) {
   const router = useRouter();
@@ -174,6 +178,8 @@ export function ScheduleBoard(props: {
           <span>Scheduling and overtime rules use example values that haven't been confirmed yet. A corporate administrator can review and confirm them in Settings → Rules.</span>
         </div>
       )}
+
+      {props.extraRequests.length > 0 && <ExtraRequests requests={props.extraRequests} canDecide={props.permissions.addExtra} onDecide={(id, ok, reason) => run(() => decideExtraShiftAction(id, ok, reason))} pending={pending} />}
 
       {props.approvals.length > 0 && <Approvals approvals={props.approvals} canApprove={props.permissions.approve} timezone={props.facility.timezone} onDecide={(id, ok, reason) => run(() => decideApprovalAction(id, ok, reason))} pending={pending} />}
 
@@ -290,9 +296,11 @@ export function ScheduleBoard(props: {
                                           <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Remove an opening" onClick={(e) => (e.stopPropagation(), run(() => adjustOpeningsAction(c.shiftId, -1)))}>
                                             <Minus className="size-3" />
                                           </button>
-                                          <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Add an opening" onClick={(e) => (e.stopPropagation(), run(() => adjustOpeningsAction(c.shiftId, 1)))}>
-                                            <Plus className="size-3" />
-                                          </button>
+                                          {props.permissions.addExtra && (
+                                            <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Add an opening" onClick={(e) => (e.stopPropagation(), run(() => adjustOpeningsAction(c.shiftId, 1)))}>
+                                              <Plus className="size-3" />
+                                            </button>
+                                          )}
                                         </span>
                                       )}
                                     </div>
@@ -327,7 +335,15 @@ export function ScheduleBoard(props: {
                 </tbody>
               </table>
             </div>
-            {props.permissions.manage && <AddShiftBar templates={props.templates} positions={props.positions} days={props.days} onAdd={(t, p, d, n) => run(() => addShiftAction(props.schedule!.id, t, p, d, n))} />}
+            {(props.permissions.manage || props.permissions.addExtra) && (
+              <AddShiftBar
+                mode={props.permissions.addExtra ? "add" : "request"}
+                templates={props.templates}
+                positions={props.positions}
+                days={props.days}
+                onAdd={(t, p, d, n, reason, note) => run(() => (props.permissions.addExtra ? addShiftAction(props.schedule!.id, t, p, d, n) : requestExtraShiftAction(props.schedule!.id, t, p, d, n, reason, note)))}
+              />
+            )}
           </div>
 
           {/* Staff panel */}
@@ -564,20 +580,30 @@ function Approvals({ approvals, canApprove, timezone, onDecide, pending }: { app
   );
 }
 
-function AddShiftBar({ templates, positions, days, onAdd }: { templates: { id: string; name: string }[]; positions: { id: string; code: string; name: string }[]; days: string[]; onAdd: (t: string, p: string, d: string, n: number) => void }) {
+const REASONS = [
+  { value: "transport", label: "Transport" },
+  { value: "one_to_one", label: "1:1 patient" },
+  { value: "other", label: "Other" },
+];
+
+function AddShiftBar({ mode, templates, positions, days, onAdd }: { mode: "add" | "request"; templates: { id: string; name: string }[]; positions: { id: string; code: string; name: string }[]; days: string[]; onAdd: (t: string, p: string, d: string, n: number, reason: string, note: string) => void }) {
   const [open, setOpen] = useState(false);
   const [t, setT] = useState(templates[0]?.id ?? "");
   const [p, setP] = useState(positions[0]?.id ?? "");
   const [d, setD] = useState(days[0]);
   const [n, setN] = useState(1);
+  const [reason, setReason] = useState("transport");
+  const [note, setNote] = useState("");
+  const request = mode === "request";
   if (!open)
     return (
       <div className="border-t border-line px-4 py-3">
         <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-          <Plus /> Add a shift outside the budget
+          <Plus /> {request ? "Request an extra shift" : "Add a shift outside the budget"}
         </Button>
       </div>
     );
+  const noteNeeded = request && reason === "other" && note.trim().length < 5;
   return (
     <div className="flex flex-wrap items-end gap-2 border-t border-line px-4 py-3 text-[13px]">
       <Select value={d} onChange={(e) => setD(e.target.value)} className="h-9 w-auto" aria-label="Day">
@@ -604,22 +630,79 @@ function AddShiftBar({ templates, positions, days, onAdd }: { templates: { id: s
       <Select value={n} onChange={(e) => setN(Number(e.target.value))} className="h-9 w-auto" aria-label="Openings">
         {[1, 2, 3, 4, 5].map((x) => (
           <option key={x} value={x}>
-            {x} opening{x > 1 ? "s" : ""}
+            {x} {x > 1 ? "people" : "person"}
           </option>
         ))}
       </Select>
+      {request && (
+        <>
+          <Select value={reason} onChange={(e) => setReason(e.target.value)} className="h-9 w-auto" aria-label="Reason">
+            {REASONS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label}
+              </option>
+            ))}
+          </Select>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={reason === "other" ? "Why is it needed?" : "Note (optional)"} className="h-9 w-56 text-[14px]" aria-label="Note" />
+        </>
+      )}
       <Button
         size="sm"
+        disabled={noteNeeded}
         onClick={() => {
-          onAdd(t, p, d, n);
+          onAdd(t, p, d, n, reason, note);
           setOpen(false);
+          setNote("");
         }}
       >
-        Add shift
+        {request ? "Send request" : "Add shift"}
       </Button>
       <Button size="sm" variant="quiet" onClick={() => setOpen(false)}>
         Cancel
       </Button>
+    </div>
+  );
+}
+
+function ExtraRequests({ requests, canDecide, onDecide, pending }: { requests: ExtraRequest[]; canDecide: boolean; onDecide: (id: string, ok: boolean, reason: string) => void; pending: boolean }) {
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const waiting = requests.filter((r) => r.status === "pending").length;
+  return (
+    <div className="mb-5 rounded-2xl border border-black/[0.04] bg-surface p-4 shadow-card">
+      <div className="mb-3 text-[15px] font-semibold">
+        Extra shift requests {waiting > 0 && <span className="tabular text-muted">({waiting} waiting)</span>}
+      </div>
+      <ul className="space-y-3">
+        {requests.map((r) => (
+          <li key={r.id} className="flex flex-col gap-2 rounded-xl bg-fill/60 p-3 lg:flex-row lg:items-center">
+            <div className="min-w-0 flex-1 text-[14px]">
+              <span className="font-medium">
+                {r.count} × {r.position}
+              </span>{" "}
+              · {r.shift} · {dayLabel(r.date).dow} {dayLabel(r.date).num}
+              <div className="text-[12px] text-muted">
+                {r.reason}
+                {r.note ? `: ${r.note}` : ""}. {r.requestedBy && `Requested by ${r.requestedBy}.`} {r.decisionReason && `Decision note: ${r.decisionReason}`}
+              </div>
+            </div>
+            {r.status !== "pending" ? (
+              <Badge tone={r.status === "approved" ? "positive" : "neutral"}>{r.status === "approved" ? "Approved" : "Declined"}</Badge>
+            ) : canDecide ? (
+              <div className="flex gap-2">
+                <Input value={reasons[r.id] ?? ""} onChange={(e) => setReasons((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Note (needed to decline)" className="h-9 w-48 text-[14px]" />
+                <Button size="sm" variant="outline" disabled={pending || (reasons[r.id] ?? "").trim().length < 3} onClick={() => onDecide(r.id, false, reasons[r.id] ?? "")}>
+                  Decline
+                </Button>
+                <Button size="sm" disabled={pending} onClick={() => onDecide(r.id, true, reasons[r.id] ?? "")}>
+                  Approve
+                </Button>
+              </div>
+            ) : (
+              <Badge tone="caution">Waiting for approval</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

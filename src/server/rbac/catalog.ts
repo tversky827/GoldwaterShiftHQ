@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   "schedules.view": ["Scheduling", "View schedules"],
   "schedules.manage": ["Scheduling", "Build schedules and assign employees"],
   "schedules.publish": ["Scheduling", "Publish schedules"],
+  "shifts.add_extra": ["Scheduling", "Add shifts beyond the staffing budget, and approve requests for extra shifts"],
   "assignments.approve": ["Scheduling", "Approve assignments that require approval"],
   "marketplace.manage": ["Marketplace", "Publish, withdraw and manage open shifts"],
   "claims.review": ["Marketplace", "Approve or reject shift claims"],
@@ -80,7 +81,8 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     name: "Regional Director",
     description: "Assigned facilities. Staffing and labor analytics, shortages, exception approvals.",
     defaultScope: "facility",
-    permissions: ["facilities.view", "budgets.view", "schedules.view", "rules.view", "exceptions.approve", "assignments.approve", "employees.view", "pool.view", "reports.view", "reports.export"],
+    // shifts.add_extra: owner, 2026-11-30: only Regional Directors and Corporate approve extra shifts.
+    permissions: ["facilities.view", "budgets.view", "schedules.view", "rules.view", "exceptions.approve", "assignments.approve", "shifts.add_extra", "employees.view", "pool.view", "reports.view", "reports.export"],
   },
   {
     key: "facility_admin",

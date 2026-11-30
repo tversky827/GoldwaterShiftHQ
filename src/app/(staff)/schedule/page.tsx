@@ -7,6 +7,7 @@ import { requirePermission } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { can } from "@/server/rbac/access";
 import { pendingApprovals } from "@/server/scheduling/assignments";
+import { extraShiftRequests } from "@/server/scheduling/extra-shifts";
 import { effectiveRules } from "@/server/scheduling/rules";
 import { normalizeWeek, schedulingRoster, weekView } from "@/server/scheduling/schedules";
 import { ScheduleBoard } from "./board";
@@ -33,6 +34,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     effectiveRules(db, actor.organizationId, facility.id),
   ]);
   const manage = can(actor, "schedules.manage", { facilityId: facility.id });
+  const extras = await extraShiftRequests(db, actor, facility.id, view.schedule?.id);
 
   return (
     <ScheduleBoard
@@ -62,7 +64,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       totals={view.totals}
       roster={roster}
       approvals={approvals.map((a) => ({ id: a.request.id, employee: `${a.employeeFirst} ${a.employeeLast}`, startsAt: a.startsAt.toISOString(), position: a.positionCode, requestedBy: a.requestedBy ?? "", reasons: ((a.request.payload as { evaluation?: { outcome: string; message: string }[] } | null)?.evaluation ?? []).filter((e) => e.outcome !== "warning").map((e) => e.message) }))}
-      permissions={{ manage, publish: can(actor, "schedules.publish", { facilityId: facility.id }), approve: can(actor, "assignments.approve", { facilityId: facility.id }) }}
+      extraRequests={extras}
+      permissions={{ manage, publish: can(actor, "schedules.publish", { facilityId: facility.id }), approve: can(actor, "assignments.approve", { facilityId: facility.id }), addExtra: can(actor, "shifts.add_extra", { facilityId: facility.id }) }}
       rulesConfirmed={rules.confirmed}
     />
   );

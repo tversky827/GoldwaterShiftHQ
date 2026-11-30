@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/context";
 import { addDaysStr } from "@/lib/tz";
 import { assignEmployee, decideApproval, unassign } from "@/server/scheduling/assignments";
+import { decideExtraShift, requestExtraShift } from "@/server/scheduling/extra-shifts";
 import { addManualShift, adjustRequired, copyWeek, ensureWeek, publishWeek } from "@/server/scheduling/schedules";
 
 export interface BoardResult {
@@ -107,6 +108,24 @@ export async function addShiftAction(scheduleId: string, shiftTemplateId: string
   const r = await runAction(async ({ db, actor, audit }) => {
     await addManualShift(db, actor, audit, { scheduleId, shiftTemplateId, positionId, date, count });
     return { ok: true, message: "Shift added." };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function requestExtraShiftAction(scheduleId: string, shiftTemplateId: string, positionId: string, date: string, count: number, reason: string, note: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    await requestExtraShift(db, actor, audit, { scheduleId, shiftTemplateId, positionId, date, count, reason, note });
+    return { ok: true, message: "Request sent. A regional director or corporate admin will review it." };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function decideExtraShiftAction(requestId: string, approve: boolean, reason: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    await decideExtraShift(db, actor, audit, requestId, approve, reason);
+    return { ok: true, message: approve ? "Approved. The shift is on the schedule." : "Request declined." };
   });
   revalidatePath("/schedule");
   return done(r);

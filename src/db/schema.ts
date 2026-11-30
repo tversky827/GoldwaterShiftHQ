@@ -73,7 +73,7 @@ export const ruleType = pgEnum("rule_type", [
   "availability",
   "employment_classification",
 ]);
-export const workflowType = pgEnum("workflow_type", ["marketplace_claim", "shift_swap", "rule_override", "callout_coverage", "manual_assignment"]);
+export const workflowType = pgEnum("workflow_type", ["marketplace_claim", "shift_swap", "rule_override", "callout_coverage", "manual_assignment", "extra_shift"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected", "cancelled"]);
 export const notificationChannel = pgEnum("notification_channel", ["in_app", "email", "sms", "push"]);
 export const notificationStatus = pgEnum("notification_status", ["pending", "sent", "failed", "read"]);

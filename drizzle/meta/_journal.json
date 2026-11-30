@@ -71,6 +71,13 @@
       "when": 1796071422489,
       "tag": "0009_position_also_fills",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796071875975,
+      "tag": "0010_extra_shift_requests",
+      "breakpoints": true
     }
   ]
 }

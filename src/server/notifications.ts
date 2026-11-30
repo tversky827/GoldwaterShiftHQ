@@ -156,7 +156,7 @@ export async function markRead(db: Db, actor: Actor, ids?: string[]) {
 function linkFor(n: { category: string; userId: string | null }, isEmployee: boolean) {
   const base = appBaseUrl();
   if (["claim_review", "swap_review", "callout", "approval_requested"].includes(n.category)) return `${base}/open-shifts`;
-  if (n.category === "pool_placement") return `${base}/schedule`;
+  if (["pool_placement", "extra_shift_request", "extra_shift_decided"].includes(n.category)) return `${base}/schedule`;
   if (n.category === "pool_assignment") return `${base}/app/schedule`;
   if (["open_shift", "callout_coverage", "waitlist_offer"].includes(n.category)) return `${base}/app/shifts`;
   return `${base}${isEmployee ? "/app" : "/overview"}`;

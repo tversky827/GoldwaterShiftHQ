@@ -138,6 +138,8 @@ export async function adjustRequired(db: Db, actor: Actor, ctx: AuditContext, sh
   await facilityFor(db, actor, s.facilityId);
   assertCan(actor, "schedules.manage", { facilityId: s.facilityId, departmentId: s.departmentId ?? undefined });
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, shiftId), eq(shiftAssignments.status, "assigned")));
+  // Owner rule (2026-11-30): schedulers fill the budget; more openings need approval.
+  if (delta > 0 && !can(actor, "shifts.add_extra", { facilityId: s.facilityId })) throw new AppError("Adding openings beyond the staffing budget needs approval. Use “Request an extra shift”.", "FORBIDDEN", 403);
   const next = s.requiredCount + delta;
   if (next < n) throw new AppError("Remove an assigned employee first. Openings can't go below the number already assigned.");
   if (next < 0 || next > 99) throw new AppError("That's outside the allowed range.");
@@ -147,14 +149,17 @@ export async function adjustRequired(db: Db, actor: Actor, ctx: AuditContext, sh
   });
 }
 
-/** Adds a need that isn't in the budget (e.g. extra CNA for a high-acuity admit). */
-export async function addManualShift(db: Db, actor: Actor, ctx: AuditContext, input: { scheduleId: string; shiftTemplateId: string; positionId: string; date: string; count: number; notes?: string }) {
+export interface ManualShiftInput { scheduleId: string; shiftTemplateId: string; positionId: string; date: string; count: number; notes?: string }
+
+/** Validates and inserts a shift outside the budget. No permission checks: callers check. */
+export async function insertManualShift(db: Db, ctx: AuditContext, userId: string, input: ManualShiftInput, extraAudit: Record<string, unknown> = {}) {
   const [sch] = await db.select().from(schedules).where(eq(schedules.id, input.scheduleId));
   if (!sch) throw new NotFoundError("Schedule");
-  const f = await facilityFor(db, actor, sch.facilityId);
-  assertCan(actor, "schedules.manage", { facilityId: f.id });
+  const [f] = await db.select().from(facilities).where(eq(facilities.id, sch.facilityId));
   const [st] = await db.select().from(shiftTemplates).where(and(eq(shiftTemplates.id, input.shiftTemplateId), eq(shiftTemplates.facilityId, f.id)));
   if (!st) throw new AppError("Choose a shift.");
+  const [pos] = await db.select().from(positions).where(and(eq(positions.id, input.positionId), eq(positions.organizationId, f.organizationId)));
+  if (!pos) throw new AppError("Choose a job type.");
   if (input.date < sch.periodStart || input.date > sch.periodEnd) throw new AppError("That date isn't in this week.");
   if (!(input.count >= 1 && input.count <= 20)) throw new AppError("Choose between 1 and 20 openings.");
   const startsAt = zonedToUtc(input.date, st.startTime, f.timezone);
@@ -162,11 +167,20 @@ export async function addManualShift(db: Db, actor: Actor, ctx: AuditContext, in
   return db.transaction(async (tx) => {
     const [s] = await tx
       .insert(shifts)
-      .values({ scheduleId: sch.id, facilityId: f.id, positionId: input.positionId, shiftTemplateId: st.id, workDate: input.date, startsAt, endsAt, paidHours: String(paidHours(st.startTime, st.endTime, st.unpaidBreakMinutes)), requiredCount: input.count, source: "manual", notes: input.notes ?? null, createdBy: actor.userId })
+      .values({ scheduleId: sch.id, facilityId: f.id, positionId: input.positionId, shiftTemplateId: st.id, workDate: input.date, startsAt, endsAt, paidHours: String(paidHours(st.startTime, st.endTime, st.unpaidBreakMinutes)), requiredCount: input.count, source: "manual", notes: input.notes ?? null, createdBy: userId })
       .returning();
-    await audit(tx, ctx, { action: "shift.added", entityType: "shift", entityId: s.id, facilityId: f.id, after: { date: input.date, count: input.count } });
+    await audit(tx, ctx, { action: "shift.added", entityType: "shift", entityId: s.id, facilityId: f.id, after: { date: input.date, count: input.count, ...extraAudit } });
     return s;
   });
+}
+
+/** Adds a need that isn't in the budget. Only for people allowed to add extra shifts; others request one. */
+export async function addManualShift(db: Db, actor: Actor, ctx: AuditContext, input: ManualShiftInput) {
+  const [sch] = await db.select().from(schedules).where(eq(schedules.id, input.scheduleId));
+  if (!sch) throw new NotFoundError("Schedule");
+  const f = await facilityFor(db, actor, sch.facilityId);
+  if (!can(actor, "shifts.add_extra", { facilityId: f.id })) throw new AppError("Shifts beyond the staffing budget need approval. Use “Request an extra shift”.", "FORBIDDEN", 403);
+  return insertManualShift(db, ctx, actor.userId, input);
 }
 
 /**

@@ -1,0 +1,125 @@
+/**
+ * Extra-shift requests (owner rule, 2026-11-30): schedulers fill the shifts in
+ * the staffing budget. Anything beyond it (transport, a 1:1, ...) is REQUESTED
+ * and approved by someone with `shifts.add_extra` (by default Regional
+ * Directors and Corporate Admins). Approving creates the shift.
+ */
+import { and, desc, eq, inArray } from "drizzle-orm";
+import type { Db } from "@/db";
+import { approvalRequests, facilities, positions, schedules, shiftTemplates, users } from "@/db/schema";
+import { audit, type AuditContext } from "../audit";
+import { AppError, NotFoundError } from "../errors";
+import { notify, usersWithPermission } from "../notifications";
+import { assertCan, can, type Actor } from "../rbac/access";
+import { insertManualShift, type ManualShiftInput } from "./schedules";
+
+export const EXTRA_REASONS = { transport: "Transport", one_to_one: "1:1 patient", other: "Other" } as const;
+export type ExtraReason = keyof typeof EXTRA_REASONS;
+
+interface ExtraPayload extends ManualShiftInput {
+  reason: ExtraReason;
+  note: string;
+}
+
+export async function requestExtraShift(db: Db, actor: Actor, ctx: AuditContext, input: ManualShiftInput & { reason: string; note?: string }) {
+  const [sch] = await db.select({ s: schedules, f: facilities }).from(schedules).innerJoin(facilities, eq(facilities.id, schedules.facilityId)).where(eq(schedules.id, input.scheduleId));
+  if (!sch || sch.f.organizationId !== actor.organizationId) throw new NotFoundError("Schedule");
+  assertCan(actor, "schedules.manage", { facilityId: sch.f.id });
+  if (!(input.reason in EXTRA_REASONS)) throw new AppError("Choose a reason.");
+  const note = (input.note ?? "").trim();
+  if (input.reason === "other" && note.length < 5) throw new AppError("Please describe why this shift is needed (at least 5 characters).");
+  if (!(input.count >= 1 && input.count <= 20)) throw new AppError("Choose between 1 and 20 openings.");
+  if (input.date < sch.s.periodStart || input.date > sch.s.periodEnd) throw new AppError("That date isn't in this week.");
+  const [st] = await db.select().from(shiftTemplates).where(and(eq(shiftTemplates.id, input.shiftTemplateId), eq(shiftTemplates.facilityId, sch.f.id)));
+  const [pos] = await db.select().from(positions).where(and(eq(positions.id, input.positionId), eq(positions.organizationId, actor.organizationId)));
+  if (!st || !pos) throw new AppError("Choose a shift and job type.");
+  const payload: ExtraPayload = { scheduleId: input.scheduleId, shiftTemplateId: st.id, positionId: pos.id, date: input.date, count: input.count, reason: input.reason as ExtraReason, note };
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(approvalRequests)
+      .values({ workflowType: "extra_shift", facilityId: sch.f.id, subjectType: "schedule", subjectId: sch.s.id, requestedBy: actor.userId, payload })
+      .returning();
+    await audit(tx, ctx, { action: "extra_shift.requested", entityType: "approval_request", entityId: row.id, facilityId: sch.f.id, after: payload, reason: note || EXTRA_REASONS[payload.reason] });
+    const approvers = (await usersWithPermission(tx, actor.organizationId, "shifts.add_extra", sch.f.id)).filter((id) => id !== actor.userId);
+    await notify(tx, {
+      organizationId: actor.organizationId,
+      userIds: approvers,
+      category: "extra_shift_request",
+      title: `Extra shift requested at ${sch.f.name}`,
+      body: `${actor.displayName} asked for ${input.count} extra ${pos.code} (${st.name}, ${input.date}): ${EXTRA_REASONS[payload.reason]}${note ? `: ${note}` : ""}.`,
+      data: { approvalRequestId: row.id, facilityId: sch.f.id },
+    });
+    return row;
+  });
+}
+
+export async function decideExtraShift(db: Db, actor: Actor, ctx: AuditContext, requestId: string, approve: boolean, reason = "") {
+  const [req] = await db.select().from(approvalRequests).where(and(eq(approvalRequests.id, requestId), eq(approvalRequests.workflowType, "extra_shift")));
+  if (!req || !req.facilityId) throw new NotFoundError("Request");
+  const [f] = await db.select().from(facilities).where(eq(facilities.id, req.facilityId));
+  if (!f || f.organizationId !== actor.organizationId) throw new NotFoundError("Request");
+  assertCan(actor, "shifts.add_extra", { facilityId: req.facilityId });
+  if (req.status !== "pending") throw new AppError("This request was already decided.");
+  if (!approve && reason.trim().length < 3) throw new AppError("Please say briefly why you're declining.");
+  const p = req.payload as ExtraPayload;
+  // Claim the request first so two approvers can't both create the shift.
+  const [claimed] = await db
+    .update(approvalRequests)
+    .set({ status: approve ? "approved" : "rejected", decidedBy: actor.userId, decidedAt: new Date(), decisionReason: reason.trim() || null })
+    .where(and(eq(approvalRequests.id, requestId), eq(approvalRequests.status, "pending")))
+    .returning();
+  if (!claimed) throw new AppError("This request was already decided.");
+  let shiftId: string | null = null;
+  if (approve) {
+    try {
+      const s = await insertManualShift(db, ctx, actor.userId, { ...p, notes: [EXTRA_REASONS[p.reason], p.note].filter(Boolean).join(": ") }, { approvalRequestId: requestId });
+      shiftId = s.id;
+    } catch (e) {
+      await db.update(approvalRequests).set({ status: "pending", decidedBy: null, decidedAt: null, decisionReason: null }).where(eq(approvalRequests.id, requestId));
+      throw e;
+    }
+  }
+  await audit(db, ctx, { action: approve ? "extra_shift.approved" : "extra_shift.declined", entityType: "approval_request", entityId: requestId, facilityId: req.facilityId, after: { shiftId }, reason: reason.trim() || null });
+  if (req.requestedBy && req.requestedBy !== actor.userId)
+    await notify(db, {
+      organizationId: actor.organizationId,
+      userIds: [req.requestedBy],
+      category: "extra_shift_decided",
+      title: approve ? "Extra shift approved" : "Extra shift declined",
+      body: approve ? `Your extra shift request for ${p.date} at ${f.name} was approved. It's on the schedule now.` : `Your extra shift request for ${p.date} at ${f.name} was declined${reason.trim() ? `: ${reason.trim()}` : "."}`,
+      data: { approvalRequestId: requestId, facilityId: f.id },
+    });
+  return { approved: approve, shiftId };
+}
+
+/** Pending (and recently decided) extra-shift requests for a facility's week. */
+export async function extraShiftRequests(db: Db, actor: Actor, facilityId: string, scheduleId?: string) {
+  if (!can(actor, "schedules.view", { facilityId })) return [];
+  const rows = await db
+    .select({ r: approvalRequests, requester: users.displayName })
+    .from(approvalRequests)
+    .leftJoin(users, eq(users.id, approvalRequests.requestedBy))
+    .where(and(eq(approvalRequests.workflowType, "extra_shift"), eq(approvalRequests.facilityId, facilityId), scheduleId ? eq(approvalRequests.subjectId, scheduleId) : eq(approvalRequests.status, "pending")))
+    .orderBy(desc(approvalRequests.createdAt));
+  const p = (x: typeof rows[number]) => x.r.payload as ExtraPayload;
+  const stIds = [...new Set(rows.map((x) => p(x).shiftTemplateId))];
+  const posIds = [...new Set(rows.map((x) => p(x).positionId))];
+  const [sts, poss] = await Promise.all([
+    stIds.length ? db.select().from(shiftTemplates).where(inArray(shiftTemplates.id, stIds)) : [],
+    posIds.length ? db.select().from(positions).where(inArray(positions.id, posIds)) : [],
+  ]);
+  return rows
+    .filter((x) => x.r.status === "pending" || (x.r.decidedAt && Date.now() - x.r.decidedAt.getTime() < 7 * 86_400_000))
+    .map((x) => ({
+      id: x.r.id,
+      status: x.r.status,
+      date: p(x).date,
+      count: p(x).count,
+      shift: sts.find((s) => s.id === p(x).shiftTemplateId)?.name ?? "Shift",
+      position: poss.find((q) => q.id === p(x).positionId)?.code ?? "?",
+      reason: EXTRA_REASONS[p(x).reason] ?? "Other",
+      note: p(x).note,
+      requestedBy: x.requester ?? "",
+      decisionReason: x.r.decisionReason,
+    }));
+}
