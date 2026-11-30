@@ -55,6 +55,13 @@ export interface SyncOutcome {
   counts?: { received: number; created: number; updated: number; unchanged: number; deactivated: number; skipped: number; errors: number };
 }
 
+/** Job-title spellings (lower case) -> job type code. Saved mappings still win. */
+export const TITLE_SYNONYMS: Record<string, string> = {
+  "certified nursing assistant": "cna", "certified nurse assistant": "cna", "certified nurse aide": "cna", "nursing assistant": "cna", "nurse aide": "cna", "c.n.a.": "cna",
+  "registered nurse": "rn", "r.n.": "rn",
+  "licensed practical nurse": "lpn", "licensed vocational nurse": "lpn", "l.p.n.": "lpn",
+};
+
 interface Lookups {
   locationToFacility: Map<string, string>;
   legalEntityToFacility: Map<string, string>; // Paycor legal entity ID -> facilityId (fallback when the location doesn't map)
@@ -76,6 +83,11 @@ async function loadLookups(db: Db | Tx, orgId: string): Promise<Lookups> {
   }
   // A Paycor location spelled exactly like a facility name needs no mapping; saved mappings win.
   for (const f of facs) l.locationToFacility.set(f.name.toLowerCase(), f.id);
+  // Common spellings of the core nursing titles match the short codes without a mapping.
+  for (const [title, code] of Object.entries(TITLE_SYNONYMS)) {
+    const p = pos.find((x) => x.code.toLowerCase() === code);
+    if (p && !l.positionMap.has(title)) l.positionMap.set(title, p.id);
+  }
   for (const m of maps) {
     const key = m.sourceValue.toLowerCase();
     if (m.sourceType === "legal_entity" && m.facilityId) l.legalEntityToFacility.set(m.sourceValue.trim(), m.facilityId);

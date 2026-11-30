@@ -10,7 +10,7 @@
  */
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { departments, facilities, facilityPositions, positions } from "@/db/schema";
+import { departments, employeePositions, employees, facilities, facilityPositions, positions } from "@/db/schema";
 import { audit, type AuditContext } from "../../audit";
 import { AppError } from "../../errors";
 import { hasOrgWide, type Actor } from "../../rbac/access";
@@ -62,7 +62,7 @@ export async function importStructureFromAod(db: Db, actor: Actor, ctx: AuditCon
   const plan = planStructure(emps, getAodConfig().ignoreFacilities);
   if (!plan.facilities.length) throw new AppError("AOD returned no active employees with a work group, so there was nothing to import.");
   const tz = getAodConfig().timeZone;
-  const counts = { facilitiesCreated: 0, facilitiesExisting: 0, departmentsCreated: 0, jobTypesCreated: 0, links: 0 };
+  const counts = { facilitiesCreated: 0, facilitiesExisting: 0, departmentsCreated: 0, jobTypesCreated: 0, links: 0, employeesGivenJobType: 0 };
 
   await db.transaction(async (tx) => {
     const facRows = await tx.select().from(facilities).where(eq(facilities.organizationId, actor.organizationId));
@@ -101,6 +101,21 @@ export async function importStructureFromAod(db: Db, actor: Actor, ctx: AuditCon
         }
       }
     }
+    // Backup source for job types: anyone in ShiftHQ with no job type gets the job from their
+    // AOD work group (AOD EmpID = Paycor employee number). Paycor-mapped job types are never replaced.
+    const norm = (v?: string | null) => (v ?? "").trim().replace(/^0+(?=\d)/, "").toUpperCase();
+    const jobByNumber = new Map<string, string>();
+    for (const e of emps) if (e.active && e.employeeNumber && e.jobTitle) jobByNumber.set(norm(e.employeeNumber), e.jobTitle);
+    const people = await tx.select({ id: employees.id, number: employees.employeeNumber }).from(employees).where(eq(employees.organizationId, actor.organizationId));
+    const withJob = new Set((await tx.select({ id: employeePositions.employeeId }).from(employeePositions).innerJoin(employees, eq(employees.id, employeePositions.employeeId)).where(eq(employees.organizationId, actor.organizationId))).map((r) => r.id));
+    for (const p of people) {
+      if (withJob.has(p.id) || !p.number) continue;
+      const title = jobByNumber.get(norm(p.number));
+      const pid = title ? posByName.get(title.toLowerCase()) : undefined;
+      if (!pid) continue;
+      await tx.insert(employeePositions).values({ employeeId: p.id, positionId: pid, isPrimary: true, source: "aod" });
+      counts.employeesGivenJobType++;
+    }
     await audit(tx, ctx, { action: "integration.aod.structure_imported", entityType: "integration", after: counts });
   });
 
@@ -108,6 +123,7 @@ export async function importStructureFromAod(db: Db, actor: Actor, ctx: AuditCon
     `${counts.facilitiesCreated} facilities added${counts.facilitiesExisting ? ` (${counts.facilitiesExisting} already existed)` : ""}`,
     `${counts.departmentsCreated} departments`,
     `${counts.jobTypesCreated} job types`,
+    ...(counts.employeesGivenJobType ? [`job type filled in from AOD for ${counts.employeesGivenJobType} employees`] : []),
   ];
   return { counts, message: `Imported from Attendance on Demand: ${parts.join(", ")}. Review them under Facilities and Settings → Classifications.` };
 }

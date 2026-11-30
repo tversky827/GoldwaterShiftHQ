@@ -54,6 +54,15 @@ describe("Paycor employee sync", () => {
     expect(unmapped.legalEntities["164922"]).toBeUndefined();
   });
 
+  it("matches common spellings of the nursing titles without a mapping (Certified Nursing Assistant -> CNA)", async () => {
+    const base = feed.find((x) => x.status === "active" && x.location === "Maple Grove - Dayton")!;
+    const r = { ...base, paycorEmployeeId: "SYN-1", employeeNumber: "SYN0001", position: "Certified Nurse Aide" };
+    expect((await run(sourceOf([...feed, r]))).ok).toBe(true);
+    const e = await byPaycor("SYN-1");
+    const [pos] = await db.select({ code: positions.code }).from(employeePositions).innerJoin(positions, eq(positions.id, employeePositions.positionId)).where(eq(employeePositions.employeeId, e.id));
+    expect(pos.code).toBe("CNA");
+  });
+
   it("is idempotent: re-running with identical data changes nothing", async () => {
     const before = (await db.select({ n: count() }).from(auditLogs).where(eq(auditLogs.action, "employee.updated_from_paycor")))[0].n;
     const out = await run(sourceOf(feed));

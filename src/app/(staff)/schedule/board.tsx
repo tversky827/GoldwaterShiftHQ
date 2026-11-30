@@ -394,7 +394,20 @@ export function ScheduleBoard(props: {
                     </button>
                   </li>
                 ))}
-                {visibleRoster.length === 0 && <li className="px-4 py-8 text-center text-[13px] text-muted">No matching staff.</li>}
+                {visibleRoster.length === 0 && (
+                  <li className="px-4 py-8 text-center text-[13px] text-muted">
+                    {q ? (
+                      "No staff match your search."
+                    ) : (
+                      <>
+                        Nobody at {props.facility.name} is set up to work {props.tabs.find((t) => t.id === props.filters.pos)?.name ?? "this job type"} yet.
+                        <span className="mt-1 block text-faint">
+                          {props.roster.length} staff here. Check their job type on Employees; unmatched Paycor job titles are mapped in Settings → Integrations → Mappings.
+                        </span>
+                      </>
+                    )}
+                  </li>
+                )}
               </ul>
             </aside>
           )}

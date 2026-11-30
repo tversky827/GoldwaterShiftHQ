@@ -133,7 +133,15 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                     </Link>
                   </Td>
                   <Td className="hidden md:table-cell">
-                    <span className="font-medium">{e.positions[0] ?? "—"}</span>
+                    {e.positions[0] ? (
+                      <span className="font-medium">{e.positions[0]}</span>
+                    ) : e.paycorPosition ? (
+                      <span className="text-caution" title="This Paycor job title isn't matched to a ShiftHQ job type yet. Map it in Settings → Integrations → Mappings.">
+                        {e.paycorPosition} · not mapped
+                      </span>
+                    ) : (
+                      <span className="text-muted" title="Paycor sent no job title for this person.">No job title</span>
+                    )}
                     {e.positions.length > 1 && <span className="text-muted"> +{e.positions.length - 1}</span>}
                   </Td>
                   <Td className="hidden lg:table-cell">

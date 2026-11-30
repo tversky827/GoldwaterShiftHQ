@@ -7,6 +7,8 @@ import { importStructureFromAod, makeCode, planStructure } from "@/server/integr
 import type { AodEmployee, AodSource } from "@/server/integrations/aod/types";
 import { actorFor, ctxFor, demoDb } from "./helpers";
 
+const emp_ = (wg: string, active = true): AodEmployee =>
+  emp(wg, active);
 const emp = (wg: string, active = true): AodEmployee => ({ aodId: wg, firstName: "x", lastName: "y", active, isMock: false, ...(() => { const p = parseAodWorkgroup(wg); return { homeFacility: p.facility, department: p.department, jobTitle: p.jobTitle }; })() });
 const source = (emps: AodEmployee[]): AodSource => ({ label: "AOD (test)", isDemo: false, testConnection: async () => ({ ok: true, message: "" }), fetchEmployees: async () => emps, fetchAttendance: async () => [] });
 
@@ -63,6 +65,22 @@ describe("Import facilities from AOD", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("gives employees with no job type the job from their AOD work group (matched by employee number), never replacing one", async () => {
+    const corp = await actorFor(db, "corporate@demo.test");
+    const { employees: emp, employeePositions: ep, organizations } = await import("@/db/schema");
+    const [org] = await db.select().from(organizations);
+    const [a] = await db.insert(emp).values({ organizationId: org.id, firstName: "No", lastName: "Job", employeeNumber: "004321", employmentStatus: "active", source: "paycor" }).returning();
+    const withJob = (await db.select({ id: ep.employeeId }).from(ep).limit(1))[0].id;
+    const [b] = await db.select().from(emp).where(eq(emp.id, withJob));
+    const before = await db.select().from(ep).where(eq(ep.employeeId, b.id));
+    const src = source([{ ...emp_("Gibson City-Nursing-LPN-X, Y"), employeeNumber: "4321" }, { ...emp_("Gibson City-Nursing Assistants-CNA-X, Y"), employeeNumber: b.employeeNumber ?? "none" }]);
+    const r = await importStructureFromAod(db, corp, ctxFor(corp), src);
+    expect(r.counts.employeesGivenJobType).toBe(1);
+    const [got] = await db.select({ code: positions.code }).from(ep).innerJoin(positions, eq(positions.id, ep.positionId)).where(eq(ep.employeeId, a.id));
+    expect(got.code).toBe("LPN");
+    expect(await db.select().from(ep).where(eq(ep.employeeId, b.id))).toEqual(before);
   });
 
   it("refuses demonstration data and non-administrators", async () => {

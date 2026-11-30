@@ -72,6 +72,7 @@ export async function listEmployees(db: Db, actor: Actor, f: EmployeeFilters = {
         departmentName: departments.name,
         isDemo: employees.isDemo,
         source: employees.source,
+        paycorPosition: employees.paycorPosition,
       })
       .from(employees)
       .leftJoin(facilities, eq(facilities.id, employees.homeFacilityId))
