@@ -22,7 +22,7 @@ console.log(`\nAOD address: ${c.hostname ?? "EMPTY"}:${c.port}   account: ${show
 const client = new AodSoapClient(c);
 const t = await client.testConnection();
 console.log(`\n1) Connection: ${t.ok ? "OK" : "PROBLEM"} - ${t.message}`);
-if (t.details?.hyperQueries) console.log(`   Saved employee lists in AOD: ${(t.details.hyperQueries as string[]).length}`);
+if (t.details?.savedEmployeeLists) console.log(`   Saved employee lists in AOD: ${t.details.savedEmployeeLists}`);
 if (!t.ok) process.exit(1);
 const emps = await client.fetchEmployees();
 const active = emps.filter((e) => e.active);

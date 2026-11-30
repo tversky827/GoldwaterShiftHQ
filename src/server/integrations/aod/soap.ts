@@ -302,7 +302,7 @@ export class AodSoapClient implements AodSource {
         message: chosen
           ? `Success! Signed in to Attendance on Demand for "${company}" (${active} active employees). Punches will be read using the employee list "${chosen}".`
           : `Signed in to Attendance on Demand for "${company}", but couldn't tell which saved employee list covers everyone. Set AOD_HYPERQUERY to one of: ${queries.join(", ")}.`,
-        details: { company, activeEmployees: active, hyperQueries: queries, hyperQueryUsed: chosen, methods: ops.length },
+        details: { company, activeEmployees: active, savedEmployeeLists: queries.length, listUsed: chosen },
       };
     } catch (e) {
       const err = e as Error & { cause?: { code?: string } };
