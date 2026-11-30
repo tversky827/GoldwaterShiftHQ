@@ -259,7 +259,7 @@ export function ScheduleBoard(props: {
                         <tr key={r.key} className="border-t border-line/70">
                           <td className="sticky left-0 z-10 bg-surface px-3 py-2 align-top">
                             <div className="font-semibold">{r.positionCode}</div>
-                            <div className="truncate text-[12px] text-muted">{r.unitName ?? r.positionName}</div>
+                            {(r.unitName || r.positionName.toLowerCase() !== r.positionCode.toLowerCase()) && <div className="truncate text-[12px] text-muted">{r.unitName ?? r.positionName}</div>}
                           </td>
                           {r.cells.map((cell, i) => (
                             <td key={i} className="px-1 py-1.5 align-top">

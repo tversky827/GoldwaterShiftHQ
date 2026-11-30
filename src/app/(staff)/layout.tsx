@@ -100,7 +100,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         </header>
 
         <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
-          <div className="mx-auto max-w-[1180px]">{children}</div>
+          <div className="mx-auto max-w-[1480px]">{children}</div>
         </main>
       </div>
     </div>
