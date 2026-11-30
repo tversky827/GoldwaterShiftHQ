@@ -52,6 +52,8 @@ services:
         sync: false
       - key: PAYCOR_ACTIVATION_URL
         value: https://hcm-demo.paycor.com/appactivation/authorize
+      - key: FEATURE_SWAPS
+        value: "off"
       - key: AOD_MODE
         value: soap
       - key: AOD_ENVIRONMENT

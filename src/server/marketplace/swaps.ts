@@ -9,6 +9,7 @@
  *      "swapped_out" and replaced in ONE transaction, after re-running the
  *      rules for both people with both old assignments ignored.
  */
+import { swapsEnabled } from "@/lib/features";
 import { and, asc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { employees, facilities, positions, shiftAssignments, shifts, shiftSwapRequests } from "@/db/schema";
@@ -95,6 +96,7 @@ export async function swapOptions(db: Db, actor: Actor, myAssignmentId: string, 
 }
 
 export async function requestSwap(db: Db, actor: Actor, ctx: AuditContext, input: { myAssignmentId: string; targetAssignmentId: string; note?: string }, now = new Date()) {
+  if (!swapsEnabled()) throw new AppError("Shift swaps are turned off for your organization.");
   const employeeId = selfEmployee(actor);
   const mine = await assignmentInfo(db, input.myAssignmentId);
   if (!mine || mine.a.employeeId !== employeeId) throw new NotFoundError("Shift");

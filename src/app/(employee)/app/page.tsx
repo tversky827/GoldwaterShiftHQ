@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { requireActor } from "@/server/context";
 import { openShiftsForMe } from "@/server/marketplace/claims";
+import { swapsEnabled } from "@/lib/features";
 import { mySwaps } from "@/server/marketplace/swaps";
 import { myHome } from "@/server/me";
 import { MarkAllRead, SwapRequests } from "./home-actions";
@@ -19,7 +20,7 @@ function greeting() {
 export default async function EmployeeHome() {
   const actor = await requireActor();
   const db = await getDb();
-  const [home, open, swaps] = await Promise.all([myHome(db, actor), openShiftsForMe(db, actor), mySwaps(db, actor)]);
+  const [home, open, swaps] = await Promise.all([myHome(db, actor), openShiftsForMe(db, actor), swapsEnabled() ? mySwaps(db, actor) : Promise.resolve([] as Awaited<ReturnType<typeof mySwaps>>)]);
   const openCount = open.available.length;
   const when = (x: { startsAt: Date; endsAt: Date; facilityName: string; facilityTimezone: string }) => {
     const t = shiftTimes({ ...x, positionName: "" });
@@ -70,7 +71,7 @@ export default async function EmployeeHome() {
           <h2 className="mb-1 text-[20px] font-semibold tracking-tight">Coming up</h2>
           <div className="divide-y divide-line">
             {home.upcoming.map((s) => (
-              <ShiftRow key={s.id} s={s} href={`/app/schedule/${s.id}`} />
+              <ShiftRow key={s.id} s={s} href={new Date(s.startsAt) <= new Date() ? undefined : `/app/schedule/${s.id}`} />
             ))}
           </div>
         </section>

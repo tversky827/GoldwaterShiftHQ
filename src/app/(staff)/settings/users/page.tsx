@@ -2,6 +2,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { Avatar, Badge, Card, CardHeader } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { departments, roles } from "@/db/schema";
+import { HIDDEN_ROLE_KEYS } from "@/server/rbac/catalog";
 import { relativeTime } from "@/lib/format";
 import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
@@ -22,7 +23,7 @@ export default async function UsersPage() {
   const [userList, roleRows, facs] = await Promise.all([listUsers(db, actor), db.select().from(roles).where(eq(roles.organizationId, actor.organizationId)).orderBy(asc(roles.name)), listFacilities(db, actor)]);
   const depts = facs.length ? await db.select().from(departments).where(inArray(departments.facilityId, facs.map((f) => f.id))).orderBy(asc(departments.sortOrder)) : [];
   const facilityOptions = facs.map((f) => ({ id: f.id, name: f.name, departments: depts.filter((d) => d.facilityId === f.id).map((d) => ({ id: d.id, name: d.name })) }));
-  const roleOptions = roleRows.map((r) => ({ id: r.id, name: r.name, key: r.key, defaultScope: r.defaultScope, description: r.description }));
+  const roleOptions = roleRows.filter((r) => !HIDDEN_ROLE_KEYS.has(r.key)).map((r) => ({ id: r.id, name: r.name, key: r.key, defaultScope: r.defaultScope, description: r.description }));
   const manage = hasOrgWide(actor, "users.manage");
   const staff = userList.filter((u) => u.grants.some((g) => g.roleKey !== "employee"));
   const employeesOnly = userList.length - staff.length;

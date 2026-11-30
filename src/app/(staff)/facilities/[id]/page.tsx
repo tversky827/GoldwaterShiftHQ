@@ -13,12 +13,12 @@ import { NewBudgetDialog } from "./budgets/[templateId]/budget-dialogs";
 
 export const dynamic = "force-dynamic";
 
+// Departments/units and per-facility job classifications are hidden (owner, 2026-11-30):
+// scheduling follows the staffing budget. Their pages still open via ?tab= if needed.
 const TABS = [
   { key: "overview", label: "Overview" },
-  { key: "structure", label: "Departments & units" },
   { key: "shifts", label: "Shifts" },
   { key: "budget", label: "Staffing budget" },
-  { key: "classifications", label: "Job classifications" },
 ] as const;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -103,10 +103,7 @@ export default async function FacilityPage({ params, searchParams }: { params: P
           <Card>
             <CardHeader title="Configuration" />
             <CardBody className="space-y-3 text-[15px]">
-              <SetupRow href={`/facilities/${id}?tab=structure`} label="Departments" value={data.departments.filter((d) => d.isActive).length} />
-              <SetupRow href={`/facilities/${id}?tab=structure`} label="Units" value={data.departments.reduce((n, d) => n + d.units.length, 0)} />
               <SetupRow href={`/facilities/${id}?tab=shifts`} label="Shifts" value={activeShifts.length} />
-              <SetupRow href={`/facilities/${id}?tab=classifications`} label="Job classifications" value={enabledPositions.length} />
               <SetupRow href={`/facilities/${id}?tab=budget`} label="Budgeted hours / week" value={budgets.filter((b) => b.template.isActive).reduce((n, b) => n + b.weeklyHours, 0).toLocaleString()} />
             </CardBody>
           </Card>

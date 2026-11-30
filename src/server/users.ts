@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { HIDDEN_ROLE_KEYS } from "./rbac/catalog";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { departments, employees, facilities, permissions, rolePermissions, roles, userRoles, users } from "@/db/schema";
@@ -168,7 +169,7 @@ export async function listRolesWithPermissions(db: Db, actor: Actor) {
   const rp = roleRows.length ? await db.select().from(rolePermissions).where(inArray(rolePermissions.roleId, roleRows.map((r) => r.id))) : [];
   const perms = await db.select().from(permissions).orderBy(asc(permissions.category), asc(permissions.key));
   return {
-    roles: roleRows.map((r) => ({ ...r, permissions: new Set(rp.filter((x) => x.roleId === r.id).map((x) => x.permissionKey)) })),
+    roles: roleRows.filter((r) => !HIDDEN_ROLE_KEYS.has(r.key)).map((r) => ({ ...r, permissions: new Set(rp.filter((x) => x.roleId === r.id).map((x) => x.permissionKey)) })),
     permissions: perms,
   };
 }

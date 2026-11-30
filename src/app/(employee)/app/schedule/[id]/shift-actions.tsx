@@ -24,7 +24,7 @@ function Result({ r }: { r: EmployeeResult }) {
   );
 }
 
-export function ShiftActions({ assignmentId, options, swapPending, startsSoon }: { assignmentId: string; options: SwapOption[]; swapPending: boolean; startsSoon: boolean }) {
+export function ShiftActions({ assignmentId, options, swapPending, startsSoon, swapsEnabled = true }: { assignmentId: string; options: SwapOption[]; swapPending: boolean; startsSoon: boolean; swapsEnabled?: boolean }) {
   const [mode, setMode] = useState<"none" | "swap" | "callout">("none");
   const [pick, setPick] = useState("");
   const [note, setNote] = useState("");
@@ -48,17 +48,21 @@ export function ShiftActions({ assignmentId, options, swapPending, startsSoon }:
       {result && <Result r={result} />}
       {mode === "none" && (
         <div className="grid gap-3">
-          <Button size="lg" variant="secondary" disabled={swapPending || !options.length} onClick={() => setMode("swap")}>
-            <Repeat /> {swapPending ? "Swap requested" : "Swap with a colleague"}
-          </Button>
-          {!options.length && !swapPending && <p className="-mt-1 text-center text-[12px] text-faint">No colleague shifts to swap with in the next two weeks.</p>}
+          {swapsEnabled && (
+            <>
+              <Button size="lg" variant="secondary" disabled={swapPending || !options.length} onClick={() => setMode("swap")}>
+                <Repeat /> {swapPending ? "Swap requested" : "Swap with a colleague"}
+              </Button>
+              {!options.length && !swapPending && <p className="-mt-1 text-center text-[12px] text-faint">No colleague shifts to swap with in the next two weeks.</p>}
+            </>
+          )}
           <Button size="lg" variant="destructive" onClick={() => setMode("callout")}>
             <PhoneOff /> I can’t make it
           </Button>
         </div>
       )}
 
-      {mode === "swap" && (
+      {swapsEnabled && mode === "swap" && (
         <div className="space-y-4">
           <h2 className="text-[20px] font-semibold tracking-tight">Choose a shift to trade for</h2>
           <ul className="divide-y divide-line rounded-2xl border border-line">

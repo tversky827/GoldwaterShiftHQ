@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { AppError } from "@/server/errors";
 import { requireActor } from "@/server/context";
+import { swapsEnabled } from "@/lib/features";
 import { mySwaps, swapOptions } from "@/server/marketplace/swaps";
 import { NextShiftCard, shiftTimes } from "../../shift-card";
 import { ShiftActions } from "./shift-actions";
@@ -22,7 +23,8 @@ export default async function ShiftDetailPage({ params }: { params: Promise<{ id
     if (e instanceof AppError) notFound();
     throw e;
   }
-  const swaps = await mySwaps(db, actor);
+  const swapsOn = swapsEnabled();
+  const swaps = swapsOn ? await mySwaps(db, actor) : [];
   const pending = swaps.some((s) => !s.incoming && s.requesterAssignmentId === data.mine.id);
   const m = data.mine;
   return (
@@ -34,6 +36,7 @@ export default async function ShiftDetailPage({ params }: { params: Promise<{ id
       <ShiftActions
         assignmentId={m.id}
         swapPending={pending}
+        swapsEnabled={swapsOn}
         startsSoon={m.startsAt.getTime() - Date.now() < 4 * 3_600_000}
         options={data.options.map((o) => {
           const t = shiftTimes({ startsAt: o.startsAt, endsAt: o.endsAt, facilityName: m.facilityName, facilityTimezone: m.facilityTimezone, positionName: "" });

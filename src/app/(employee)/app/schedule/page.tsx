@@ -38,7 +38,7 @@ export default async function MySchedulePage({ searchParams }: { searchParams: P
       ) : (
         <div className="mt-4 divide-y divide-line">
           {rows.map((s) => (
-            <ShiftRow key={s.id} s={s} href={past ? undefined : `/app/schedule/${s.id}`} />
+            <ShiftRow key={s.id} s={s} href={past || new Date(s.startsAt) <= new Date() ? undefined : `/app/schedule/${s.id}`} />
           ))}
         </div>
       )}

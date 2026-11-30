@@ -1,4 +1,5 @@
 import { CalendarPlus, PhoneOff, Repeat } from "lucide-react";
+import { swapsEnabled } from "@/lib/features";
 import { redirect } from "next/navigation";
 import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, Stat, Table, Td, Th, type Tone } from "@/components/ui/primitives";
 import { getDb } from "@/db";
@@ -48,7 +49,8 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
   const live = market.listings.filter((l) => l.listing.status === "open" || l.listing.status === "scheduled");
   const unlisted = unfilled.filter((u) => !u.listing);
   const openCallouts = market.callouts.filter((c) => c.callout.status === "open");
-  const review = market.claims.length + market.swaps.length;
+  const swaps = swapsEnabled() ? market.swaps : [];
+  const review = market.claims.length + swaps.length;
 
   return (
     <div className="space-y-8">
@@ -73,7 +75,7 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Listed now" value={live.length} hint={`${live.reduce((s, l) => s + Math.max(0, l.requiredCount - l.filled), 0)} openings`} />
-        <Stat label="Needs your review" value={review} tone={review ? "caution" : undefined} hint="Pick-ups and swaps" />
+        <Stat label="Needs your review" value={review} tone={review ? "caution" : undefined} hint={swapsEnabled() ? "Pick-ups and swaps" : "Pick-ups"} />
         <Stat label="Callouts needing coverage" value={openCallouts.length} tone={openCallouts.length ? "critical" : undefined} />
         <Stat label="Unlisted openings" value={unlisted.reduce((s, u) => s + u.open, 0)} hint="Next 14 days" />
       </div>
@@ -111,7 +113,7 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
                 </div>
               );
             })}
-            {market.swaps.map((s) => (
+            {swaps.map((s) => (
               <div key={s.swap.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3">
                 <Repeat className="size-4 text-accent" />
                 <div className="min-w-0 flex-1">

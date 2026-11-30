@@ -52,12 +52,12 @@ beforeAll(async () => {
 });
 
 describe("regional pool dashboard", () => {
-  it("scope: pool manager and corporate see every facility; a regional director only their own", () => {
+  it("scope: pool manager and corporate see every facility; a regional director only their own; building schedulers none (owner, 2026-11-30)", () => {
     expect(poolScope(poolMgr)).toBe("all");
     expect(poolScope(corp)).toBe("all");
     const r = poolScope(regional);
     expect(Array.isArray(r) && r.length).toBe(4);
-    expect(poolScope(scheduler)).toEqual([mgr.id]);
+    expect(poolScope(scheduler)).toEqual([]);
   });
 
   it("shows each pool member once, with hours consolidated across facilities", async () => {

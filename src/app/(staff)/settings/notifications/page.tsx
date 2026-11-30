@@ -12,7 +12,7 @@ export default async function MyNotificationsPage() {
   const v = await myNotificationSettings(await getDb(), actor);
   return (
     <Card className="max-w-2xl">
-      <CardHeader title="My notifications" description="How you hear about pick-up requests, swaps and callouts." />
+      <CardHeader title="My notifications" description="How you hear about pick-up requests, extra-shift requests and callouts." />
       <CardBody>
         <NotificationSettingsForm v={v} />
       </CardBody>

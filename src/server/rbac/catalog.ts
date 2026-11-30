@@ -65,7 +65,12 @@ export interface RoleDefinition {
   description: string;
   defaultScope: "organization" | "facility" | "department" | "pool";
   permissions: Permission[];
+  /** Not offered when assigning roles (kept so existing grants keep working). */
+  hidden?: boolean;
 }
+
+/** Role keys not offered in Settings → Users / Roles (owner, 2026-11-30). */
+export const HIDDEN_ROLE_KEYS = new Set<string>(["department_manager"]);
 
 export const DEFAULT_ROLES: RoleDefinition[] = [
   {
@@ -92,7 +97,7 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     permissions: [
       "facilities.view", "budgets.view", "schedules.view", "schedules.manage", "schedules.publish", "assignments.approve",
       "marketplace.manage", "claims.review", "callouts.manage", "swaps.approve", "rules.view", "rules.override", "exceptions.approve",
-      "employees.view", "employees.view_contact", "employees.manage", "employees.invite", "credentials.verify", "pool.view",
+      "employees.view", "employees.view_contact", "employees.manage", "employees.invite", "credentials.verify",
       "reports.view", "reports.export", "audit.view",
     ],
   },
@@ -104,7 +109,7 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     permissions: [
       "facilities.view", "budgets.view", "schedules.view", "schedules.manage", "assignments.approve", "claims.review",
       "callouts.manage", "swaps.approve", "rules.view", "rules.override", "employees.view", "employees.view_contact",
-      "credentials.verify", "pool.view", "reports.view",
+      "credentials.verify", "reports.view",
     ],
   },
   {
@@ -114,7 +119,7 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     defaultScope: "facility",
     permissions: [
       "facilities.view", "budgets.view", "schedules.view", "schedules.manage", "schedules.publish", "marketplace.manage",
-      "claims.review", "callouts.manage", "rules.view", "employees.view", "employees.view_contact", "employees.invite", "pool.view",
+      "claims.review", "callouts.manage", "rules.view", "employees.view", "employees.view_contact", "employees.invite",
     ],
   },
   {

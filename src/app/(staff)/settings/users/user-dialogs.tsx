@@ -48,7 +48,7 @@ function ScopeFields({ roles, facilities }: { roles: RoleOption[]; facilities: F
         ))}
       </SelectField>
       <SelectField label="Access to" name="scopeType" value={scope} onChange={(e) => setScope(e.target.value)}>
-        {Object.entries(SCOPE_LABEL).map(([k, v]) => (
+        {Object.entries(SCOPE_LABEL).filter(([k]) => k !== "department").map(([k, v]) => (
           <option key={k} value={k}>
             {v}
           </option>
