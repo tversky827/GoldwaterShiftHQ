@@ -116,11 +116,13 @@ export class PaycorClient implements PaycorSource {
       const records = recordsOf(await this.get(PAYCOR_ENDPOINTS.employeesByLegalEntity(le), le, { include: EMPLOYEE_INCLUDE }));
       const first = records[0];
       // Which optional sections came back tells us which Data Access items are enabled.
-      const sections = first ? { status: !!first.statusData, employmentDates: !!first.employmentDateData, position: !!first.positionData, workLocation: !!first.workLocation } : {};
+      const sectionMap: Record<string, boolean> = first ? { status: !!first.statusData, employmentDates: !!first.employmentDateData, position: !!first.positionData, workLocation: !!first.workLocation } : {};
+      const sections = Object.keys(sectionMap).filter((k) => sectionMap[k]);
+      const sectionsMissing = Object.keys(sectionMap).filter((k) => !sectionMap[k]);
       return {
         ok: true,
         message: `Success! Paycor answered for legal entity ${le} and returned employee data.`,
-        details: { legalEntityId: le, connectedLegalEntities: les.length, employeesOnFirstPage: records.length, employeeFieldNames: first ? Object.keys(first).sort() : [], sectionsReturned: sections },
+        details: { legalEntityId: le, connectedLegalEntities: les.length, employeesOnFirstPage: records.length, employeeFieldNames: first ? Object.keys(first).sort() : [], sectionsReturned: sections, sectionsMissing },
       };
     } catch (e) {
       return { ok: false, message: e instanceof IntegrationHttpError ? e.plainEnglish : (e as Error).message };
