@@ -1,5 +1,6 @@
 # Render Blueprint for the TEMPORARY Paycor-sandbox test copy of ShiftHQ.
-# Sample data only (Paycor sandbox + AOD demo data). Not for real employee data.
+# Paycor SANDBOX (sample data) + the REAL AOD account, read-only (owner's choice, 2026-11-30).
+# Free plan, no backups; the database is deleted when the free plan expires.
 # Secrets are never stored here: Render generates the app's own keys, and the
 # Paycor values marked "sync: false" are typed into the Render dashboard.
 databases:
@@ -50,6 +51,18 @@ services:
       - key: PAYCOR_SUBSCRIPTION_KEY
         sync: false
       - key: PAYCOR_ACTIVATION_URL
-        sync: false
+        value: https://hcm-demo.paycor.com/appactivation/authorize
       - key: AOD_MODE
-        value: demo
+        value: soap
+      - key: AOD_ENVIRONMENT
+        value: production
+      - key: AOD_HOSTNAME
+        value: goldwater.attendanceondemand.com
+      - key: AOD_TIMEZONE
+        value: America/Chicago
+      - key: AOD_IGNORE_FACILITIES
+        value: Estates of Clinton
+      - key: AOD_ACCESS_ACCOUNT
+        sync: false
+      - key: AOD_ACCESS_PASSWORD
+        sync: false
