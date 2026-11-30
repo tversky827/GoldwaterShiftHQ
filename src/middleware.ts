@@ -12,8 +12,10 @@ export function middleware(req: NextRequest) {
   if (PUBLIC.some((r) => r.test(pathname))) return NextResponse.next();
   if (req.cookies.get("gshq_session")?.value) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-  const url = req.nextUrl.clone();
-  url.pathname = "/login";
+  // Behind a hosting proxy (e.g. Render) the request URL is the internal
+  // address (http://localhost:10000), so build redirects from the public one.
+  const base = process.env.APP_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? req.nextUrl.origin;
+  const url = new URL("/login", base);
   url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
   return NextResponse.redirect(url);
 }

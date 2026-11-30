@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appBaseUrl } from "@/server/integrations/config";
 import { getActor } from "@/server/context";
 import { buildActivationUrl } from "@/server/integrations/paycor/oauth";
 import { hasOrgWide } from "@/server/rbac/access";
@@ -6,7 +7,7 @@ import { hasOrgWide } from "@/server/rbac/access";
 const OAUTH_NONCE_COOKIE = "gshq_paycor_nonce";
 
 const back = (req: Request, ok: boolean, msg: string) => {
-  const u = new URL("/settings/integrations", req.url);
+  const u = new URL("/settings/integrations", appBaseUrl());
   u.searchParams.set("ok", ok ? "1" : "0");
   u.searchParams.set("msg", msg.slice(0, 400));
   return NextResponse.redirect(u, 303);

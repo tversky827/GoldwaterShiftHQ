@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { appBaseUrl } from "@/server/integrations/config";
 import { getDb } from "@/db";
 import { audit } from "@/server/audit";
 import { getActor, requestMeta } from "@/server/context";
@@ -8,7 +9,7 @@ import { exchangeCode, verifyState } from "@/server/integrations/paycor/oauth";
 import { hasOrgWide } from "@/server/rbac/access";
 
 const back = (req: Request, ok: boolean, msg: string) => {
-  const u = new URL("/settings/integrations", req.url);
+  const u = new URL("/settings/integrations", appBaseUrl());
   u.searchParams.set("ok", ok ? "1" : "0");
   u.searchParams.set("msg", msg.slice(0, 400));
   const res = NextResponse.redirect(u, 303);
@@ -19,7 +20,7 @@ const back = (req: Request, ok: boolean, msg: string) => {
 /** Paycor sends the admin's browser here after they approve (or deny) the app. */
 export async function GET(req: Request) {
   const actor = await getActor();
-  if (!actor || !hasOrgWide(actor, "integrations.manage")) return NextResponse.redirect(new URL("/login", req.url));
+  if (!actor || !hasOrgWide(actor, "integrations.manage")) return NextResponse.redirect(new URL("/login", appBaseUrl()));
   const url = new URL(req.url);
   if (url.searchParams.get("error")) return back(req, false, `Paycor did not authorize the app: ${url.searchParams.get("error")} ${url.searchParams.get("error_description") ?? ""}`);
   const state = verifyState(url.searchParams.get("state"), (await cookies()).get("gshq_paycor_nonce")?.value);

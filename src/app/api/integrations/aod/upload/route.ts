@@ -5,11 +5,11 @@ import { getDb } from "@/db";
 import { audit } from "@/server/audit";
 import { getActor, requestMeta } from "@/server/context";
 import { parseAodExport } from "@/server/integrations/aod/file";
-import { getAodConfig } from "@/server/integrations/config";
+import { appBaseUrl, getAodConfig } from "@/server/integrations/config";
 import { hasOrgWide } from "@/server/rbac/access";
 
 const back = (req: Request, ok: boolean, msg: string) => {
-  const u = new URL("/settings/integrations", req.url);
+  const u = new URL("/settings/integrations", appBaseUrl());
   u.searchParams.set("ok", ok ? "1" : "0");
   u.searchParams.set("msg", msg.slice(0, 400));
   return NextResponse.redirect(u, 303);
