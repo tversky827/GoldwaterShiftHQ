@@ -22,7 +22,8 @@ function mode<T extends string>(name: string, allowed: readonly T[], fallback: T
 }
 
 export function appBaseUrl(): string {
-  return (env("APP_BASE_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
+  // RENDER_EXTERNAL_URL is set automatically by Render (https://<service>.onrender.com).
+  return (env("APP_BASE_URL") ?? env("RENDER_EXTERNAL_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
 }
 
 export function getPaycorConfig() {
