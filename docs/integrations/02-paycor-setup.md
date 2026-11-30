@@ -135,7 +135,7 @@ From the portal you'll collect:
 | Client Secret | `PAYCOR_CLIENT_SECRET` | **YES** |
 | Subscription key (primary key) | `PAYCOR_SUBSCRIPTION_KEY` | **YES** |
 | Scope name (General tab) | `PAYCOR_APP_SCOPE` | No |
-| Activation / authorization URL | `PAYCOR_ACTIVATION_URL` | No |
+| Activation URL: sandbox `https://hcm-demo.paycor.com/appactivation/authorize` (verified). Not the "Initiate Connect URL" (`.../clientactivation`), which is a manual test form. | `PAYCOR_ACTIVATION_URL` | No |
 
 Follow [05-secure-credentials.md](05-secure-credentials.md), Part B, to put them in `.env.local` (your computer) or the hosting service's environment variables. Then set `PAYCOR_MODE=sandbox`.
 
