@@ -33,6 +33,10 @@ if (!u) {
   [u] = await db.insert(users).values({ organizationId: org.id, email: args.email.toLowerCase(), displayName: args.name, status: "invited" }).returning();
   await db.insert(userRoles).values({ userId: u.id, roleId: roleIds.corporate_admin, scopeType: "organization" });
 }
+if (u.status === "active") {
+  console.log(`\nOrganization: ${org.name}. ${u.email} has already signed in; no new invitation created.\n`);
+  process.exit(0);
+}
 const token = await createInvitation(db, u.id, null);
 console.log(`\nOrganization: ${org.name}\nInvitation link for ${u.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
 process.exit(0);
