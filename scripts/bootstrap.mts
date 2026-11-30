@@ -35,7 +35,7 @@ if (!u) {
   await db.insert(userRoles).values({ userId: u.id, roleId: roleIds.corporate_admin, scopeType: "organization" });
 }
 /** Creates (once) a user with one org-wide role and prints a one-time link until they sign in. */
-async function ensureLogin(email: string, name: string, roleId: string) {
+async function ensureLogin(email: string, name: string, roleId: string, password?: string) {
   let [x] = await db.select().from(users).where(sql`lower(${users.email}) = ${email.toLowerCase()}`);
   if (!x) {
     [x] = await db.insert(users).values({ organizationId: org.id, email: email.toLowerCase(), displayName: name, status: "invited" }).returning();
@@ -45,10 +45,20 @@ async function ensureLogin(email: string, name: string, roleId: string) {
     console.log(`\nOrganization: ${org.name}. ${x.email} has already signed in; no new invitation created.\n`);
     return;
   }
+  if (password) {
+    // Set once, then the login is active (later changes by the user are kept).
+    const { hashPassword, passwordProblem } = await import("../src/server/auth/password.ts");
+    const problem = passwordProblem(password);
+    if (problem) throw new Error(`Viewer password: ${problem}`);
+    await db.update(users).set({ passwordHash: await hashPassword(password), status: "active" }).where(eq(users.id, x.id));
+    console.log(`\nOrganization: ${org.name}. ${x.email} is ready to sign in with the password set in the environment.\n`);
+    return;
+  }
   const token = await createInvitation(db, x.id, null);
   console.log(`\nOrganization: ${org.name}\nInvitation link for ${x.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
 }
 await ensureLogin(u.email, u.displayName, roleIds.corporate_admin);
 // Optional read-only login for someone to look around: --viewer-email x@y [--viewer-name "Name"]
-if (args["viewer-email"]) await ensureLogin(args["viewer-email"], args["viewer-name"] || "Read-only viewer", roleIds.viewer);
+// The password comes from the BOOTSTRAP_VIEWER_PASSWORD environment setting (never a command-line argument).
+if (args["viewer-email"]) await ensureLogin(args["viewer-email"], args["viewer-name"] || "Read-only viewer", roleIds.viewer, process.env.BOOTSTRAP_VIEWER_PASSWORD || undefined);
 process.exit(0);
