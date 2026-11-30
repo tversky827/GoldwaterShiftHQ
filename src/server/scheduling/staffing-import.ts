@@ -21,7 +21,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { facilities, facilityPositions, positions, shiftTemplates, staffingBudgetRequirements, staffingBudgetTemplates } from "@/db/schema";
-import { localDate } from "@/lib/tz";
+import { localDate, weekStartOf } from "@/lib/tz";
+import { WEEK_START_DAY } from "./schedules";
 import { audit, type AuditContext } from "../audit";
 import { AppError } from "../errors";
 import { hasOrgWide, type Actor } from "../rbac/access";
@@ -244,7 +245,10 @@ export async function importStaffing(db: Db, actor: Actor, ctx: AuditContext, ro
       }
     }
 
+    // Budgets start on the first day of the current schedule week (Sunday), so this week's
+    // schedule and reports are covered from day one (not just from the import date).
     const today = localDate(opts.now ?? new Date(), facRows[0]?.timezone ?? "America/Chicago");
+    const weekStart = weekStartOf(today, WEEK_START_DAY);
     for (const fid of [...new Set(rows.map((r) => facOf(r.facility)!.id))]) {
       const f = facRows.find((x) => x.id === fid)!;
       const mine = rows.filter((r) => facOf(r.facility)!.id === fid);
@@ -269,9 +273,13 @@ export async function importStaffing(db: Db, actor: Actor, ctx: AuditContext, ro
       // The facility's "Standard staffing" budget.
       let [tpl] = await tx.select().from(staffingBudgetTemplates).where(and(eq(staffingBudgetTemplates.facilityId, fid), eq(staffingBudgetTemplates.name, STANDARD_BUDGET_NAME), sql`${staffingBudgetTemplates.departmentId} is null`));
       if (!tpl) {
-        [tpl] = await tx.insert(staffingBudgetTemplates).values({ facilityId: fid, departmentId: null, name: STANDARD_BUDGET_NAME, effectiveFrom: today, createdBy: actor.userId, updatedBy: actor.userId }).returning();
+        [tpl] = await tx.insert(staffingBudgetTemplates).values({ facilityId: fid, departmentId: null, name: STANDARD_BUDGET_NAME, effectiveFrom: weekStart, createdBy: actor.userId, updatedBy: actor.userId }).returning();
         await audit(tx, ctx, { action: "budget.created", entityType: "staffing_budget", entityId: tpl.id, facilityId: fid, after: { name: tpl.name, source: "staffing_import" } });
-      } else if (!tpl.isActive) await tx.update(staffingBudgetTemplates).set({ isActive: true }).where(eq(staffingBudgetTemplates.id, tpl.id));
+      } else {
+        // An import earlier this week started the budget mid-week: start it on the week's first day instead.
+        const patch = { ...(!tpl.isActive ? { isActive: true } : {}), ...(tpl.effectiveFrom > weekStart && tpl.effectiveFrom <= today ? { effectiveFrom: weekStart } : {}) };
+        if (Object.keys(patch).length) await tx.update(staffingBudgetTemplates).set(patch).where(eq(staffingBudgetTemplates.id, tpl.id));
+      }
       const want = new Map<string, number>();
       for (const r of mine) for (const d of r.days) want.set(`${posOf(r.jobType)!.id}|${shiftFor.get(`${r.start}|${r.end}`)}|${d}`, r.people);
       const existing = await tx.select().from(staffingBudgetRequirements).where(and(eq(staffingBudgetRequirements.templateId, tpl.id), sql`${staffingBudgetRequirements.unitId} is null`));

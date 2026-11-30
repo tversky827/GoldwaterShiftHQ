@@ -73,7 +73,8 @@ const fmtDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en
 export function resolvePeriod(f: ReportFilter, timeZone: string, weekStartDay: number, now = new Date()): Period {
   const today = localDate(now, timeZone);
   const thisWeek = weekStartOf(today, weekStartDay);
-  let preset: PeriodPreset = f.preset ?? "last_week";
+  // Default: this week (what people check most); "Last week" etc. are one tap away.
+  let preset: PeriodPreset = f.preset ?? "this_week";
   let from: string;
   let to: string;
   if (preset === "custom") {

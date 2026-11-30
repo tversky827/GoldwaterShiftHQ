@@ -90,3 +90,20 @@ describe("schedule tabs", () => {
     expect((await scheduleTabs(db, corp, f.id, "2026-12-06")).map((t) => t.name).sort()).toEqual(["Certified Nursing Assistant", "Nurse"]);
   });
 });
+
+describe("budget start date", () => {
+  it("an import on Monday starts the budget on that week's Sunday, and fixes a budget started mid-week", async () => {
+    const { db, orgId } = await demoDb();
+    const corp = await actorFor(db, "corporate@demo.test");
+    const { facilities: fac } = await import("@/db/schema");
+    const [f] = await db.insert(fac).values({ organizationId: orgId, name: "Start Test", code: "STRT", timezone: "America/Chicago" }).returning();
+    const rows = rowsFromTable([["Facility", "Job type", "Shift", "Start", "End", "People"], ["STRT", "CNA", "AM", "6a", "6p", "2"]]).rows;
+    await importStaffing(db, corp, ctxFor(corp), rows, { now: new Date("2026-11-30T18:00:00Z") }); // Monday
+    const [tpl] = await db.select().from(staffingBudgetTemplates).where(eq(staffingBudgetTemplates.facilityId, f.id));
+    expect(tpl.effectiveFrom).toBe("2026-11-29");
+    await db.update(staffingBudgetTemplates).set({ effectiveFrom: "2026-12-01" }).where(eq(staffingBudgetTemplates.id, tpl.id));
+    await importStaffing(db, corp, ctxFor(corp), rows, { now: new Date("2026-12-02T18:00:00Z") }); // Wednesday
+    const [again] = await db.select().from(staffingBudgetTemplates).where(eq(staffingBudgetTemplates.id, tpl.id));
+    expect(again.effectiveFrom).toBe("2026-11-29");
+  });
+});

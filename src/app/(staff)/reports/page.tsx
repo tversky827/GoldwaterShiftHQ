@@ -46,7 +46,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
       <Card>
         <CardHeader title="Hours by facility" description="Budget from staffing budgets, scheduled from assignments, clocked from timekeeping." />
-        {r.facilities.length ? <HoursChart rows={r.facilities.map((f) => ({ code: f.code, name: f.name, budget: f.budgetHours, scheduled: f.scheduledHours, clocked: f.clockedHours }))} showClocked={r.timekeepingAvailable} /> : <EmptyState title="No facilities in scope" />}
+        {t.budgetHours === 0 && r.facilities.length > 0 && (
+          <div className="mx-6 mb-2 rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No staffing budget was in effect for {r.period.label}. A budget counts from its start date (see each facility’s Staffing budget), so earlier periods show no budget hours.</div>
+        )}
+        {r.facilities.length && r.facilities.some((f) => f.budgetHours || f.scheduledHours || f.clockedHours) ? <HoursChart rows={r.facilities.map((f) => ({ code: f.code, name: f.name, budget: f.budgetHours, scheduled: f.scheduledHours, clocked: f.clockedHours }))} showClocked={r.timekeepingAvailable} /> : <EmptyState title={r.facilities.length ? "No hours to chart for this period" : "No facilities in scope"} description={r.facilities.length ? "There's no budget, schedule or timekeeping for these dates yet." : undefined} />}
         <Table>
           <thead>
             <tr>
