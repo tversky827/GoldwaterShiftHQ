@@ -59,6 +59,15 @@ async function ensureLogin(email: string, name: string, roleId: string, password
 }
 await ensureLogin(u.email, u.displayName, roleIds.corporate_admin);
 // Optional read-only login for someone to look around: --viewer-email x@y [--viewer-name "Name"]
+// BOOTSTRAP_DISABLE_EMAILS: comma-separated logins to switch off (sign-in refused, sessions ended).
+for (const email of (process.env.BOOTSTRAP_DISABLE_EMAILS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+  const [x] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`);
+  if (!x || x.status === "disabled") continue;
+  await db.update(users).set({ status: "disabled" }).where(eq(users.id, x.id));
+  const { revokeAllSessions } = await import("../src/server/auth/service.ts");
+  await revokeAllSessions(db, x.id);
+  console.log(`Login ${email} switched off.`);
+}
 // The password comes from the BOOTSTRAP_VIEWER_PASSWORD environment setting (never a command-line argument).
 if (args["viewer-email"]) await ensureLogin(args["viewer-email"], args["viewer-name"] || "Read-only viewer", roleIds.viewer, process.env.BOOTSTRAP_VIEWER_PASSWORD || undefined);
 process.exit(0);
