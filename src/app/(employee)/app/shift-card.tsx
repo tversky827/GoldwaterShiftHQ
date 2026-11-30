@@ -47,8 +47,9 @@ export function ShiftRow({ s, href }: { s: ShiftLike; href?: string }) {
 export function NextShiftCard({ s, label = "Your next shift" }: { s: ShiftLike; label?: string }) {
   const { day, range, tz } = shiftTimes(s);
   return (
-    <div className="rounded-3xl bg-gradient-to-br from-[#2b8cf0] to-[#0060c7] p-6 text-white shadow-pop">
-      <div className="text-[13px] font-medium opacity-80">{label}</div>
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#6d63ff] via-[#4f46e5] to-[#3a32c4] p-6 text-white shadow-[0_12px_40px_rgba(79,70,229,0.35)]">
+      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[#ff6b4a] opacity-25 blur-2xl" />
+      <div className="relative text-[13px] font-medium opacity-80">{label}</div>
       <div className="mt-2 text-[26px] font-semibold leading-tight tracking-tight">{day}</div>
       <div className="tabular mt-1 text-[17px] opacity-95">
         {range} <span className="text-[13px] opacity-75">{tz}</span>

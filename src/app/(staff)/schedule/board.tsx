@@ -1,7 +1,7 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Minus, Plus, Repeat, Search, Send, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Minus, Moon, Plus, Repeat, Search, Send, ShieldAlert, Sun, Sunset, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -424,12 +424,38 @@ export function ScheduleBoard(props: {
   );
 }
 
+/** Day / evening / night, from the shift's times: overnight shifts of 8 h+ are nights. */
+export function timeOfDay(start: string, end: string): "day" | "evening" | "night" {
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const s = toMin(start);
+  const e = toMin(end);
+  const len = (e - s + 1440) % 1440 || 1440;
+  if (e <= s && len >= 480) return "night";
+  const h = Math.floor(s / 60);
+  if (h >= 3 && h < 12) return "day";
+  return h >= 22 || h < 3 ? "night" : "evening";
+}
+
+const TOD = {
+  day: { label: "Day", icon: Sun, row: "bg-day-soft", text: "text-day", bar: "bg-[#f5a524]" },
+  evening: { label: "Evening", icon: Sunset, row: "bg-evening-soft", text: "text-evening", bar: "bg-coral" },
+  night: { label: "Night", icon: Moon, row: "bg-night-soft", text: "text-night", bar: "bg-accent" },
+} as const;
+
 function GroupRows({ g, days, children }: { g: { shiftCode: string; shiftName: string; start: string; end: string }; days: string[]; today: string; children: React.ReactNode }) {
+  const t = TOD[g.start && g.end ? timeOfDay(g.start, g.end) : "day"];
+  const Icon = t.icon;
   return (
     <>
-      <tr className="bg-fill/60">
-        <td colSpan={days.length + 1} className="px-4 py-2 text-[12px] font-semibold uppercase tracking-wide text-muted">
-          {g.shiftName} <span className="font-normal normal-case tracking-normal text-faint">· {fmtTime(g.start)}–{fmtTime(g.end)}</span>
+      <tr className={t.row}>
+        <td colSpan={days.length + 1} className="relative px-4 py-2 text-[12px] font-semibold uppercase tracking-wide">
+          <span aria-hidden className={cn("absolute inset-y-1.5 left-0 w-1 rounded-r-full", t.bar)} />
+          <span className={cn("inline-flex items-center gap-1.5", t.text)}>
+            <Icon className="size-3.5" aria-hidden />
+            {g.shiftName}
+          </span>{" "}
+          <span className="font-normal normal-case tracking-normal text-ink-2">· {fmtTime(g.start)}–{fmtTime(g.end)}</span>
+          <span className="sr-only"> ({t.label} shift)</span>
         </td>
       </tr>
       {children}

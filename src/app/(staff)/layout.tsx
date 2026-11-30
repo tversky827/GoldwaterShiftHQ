@@ -1,7 +1,7 @@
 import { BarChart3, Building2, CalendarDays, CalendarPlus, LayoutGrid, Network, LogOut, Settings, Smartphone, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BrandMark, DemoBanner } from "@/components/brand";
+import { BrandLogo, DemoBanner } from "@/components/brand";
 import { NavLink } from "@/components/nav-link";
 import { Avatar } from "@/components/ui/primitives";
 import { requireStaff } from "@/server/context";
@@ -38,10 +38,9 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       {actor.isDemo && <DemoBanner />}
       <div className="lg:flex">
         {/* Sidebar (desktop) */}
-        <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-surface/70 px-3 py-5 lg:flex">
-          <Link href="/" className="mb-6 flex items-center gap-2.5 px-3">
-            <BrandMark className="size-7" />
-            <span className="text-[17px] font-semibold tracking-tight">ShiftHQ</span>
+        <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-gradient-to-b from-[#f3f2ff] via-surface/80 to-surface/80 px-3 py-5 lg:flex">
+          <Link href="/" className="mb-6 flex items-center px-3" aria-label="ShiftHQ home">
+            <BrandLogo />
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
             {nav.map((n) => (
@@ -49,7 +48,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
                 key={n.href}
                 href={n.href}
                 className="flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] text-ink-2 transition-colors hover:bg-fill [&_svg]:size-[18px] [&_svg]:text-muted"
-                activeClassName="bg-fill font-medium text-ink [&_svg]:text-accent"
+                activeClassName="bg-accent-soft font-medium text-accent [&_svg]:text-accent"
               >
                 {n.icon}
                 {n.label}
@@ -82,9 +81,8 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         {/* Top bar (tablet / phone) */}
         <header className="glass sticky top-0 z-30 border-b border-line lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <Link href="/" className="flex items-center gap-2">
-              <BrandMark className="size-7" />
-              <span className="text-[17px] font-semibold tracking-tight">ShiftHQ</span>
+            <Link href="/" className="flex items-center" aria-label="ShiftHQ home">
+              <BrandLogo />
             </Link>
             <form action={signOutAction}>
               <button className="rounded-full p-2 text-muted hover:bg-fill" aria-label="Sign out">
@@ -94,7 +92,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
           </div>
           <nav className="flex gap-1 overflow-x-auto px-3 pb-2" aria-label="Main">
             {nav.map((n) => (
-              <NavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14px] text-ink-2" activeClassName="bg-ink text-white">
+              <NavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14px] text-ink-2" activeClassName="bg-accent text-white">
                 {n.label}
               </NavLink>
             ))}

@@ -1,25 +1,39 @@
 @import "tailwindcss";
 
 /*
- * GoldwaterShiftHQ design tokens.
- * Neutral surfaces, one accent, generous spacing, restrained radii.
+ * ShiftHQ design tokens.
+ * Cool neutral surfaces, one indigo accent (text/buttons), a coral highlight
+ * used only for decoration, and time-of-day tints that help scan schedules.
  */
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  --color-canvas: #f5f5f7;
+  --color-canvas: #f5f6fa;
   --color-surface: #ffffff;
-  --color-ink: #1d1d1f;
-  --color-ink-2: #424245;
-  --color-muted: #6e6e73;
-  --color-faint: #86868b;
-  --color-line: #e5e5ea;
-  --color-line-strong: #d2d2d7;
-  --color-fill: #f2f2f7;
+  --color-ink: #1b1b2f;
+  --color-ink-2: #3f4157;
+  --color-muted: #66687d;
+  --color-faint: #82849a;
+  --color-line: #e4e6ef;
+  --color-line-strong: #d0d3e0;
+  --color-fill: #eff1f7;
 
-  --color-accent: #0071e3;
-  --color-accent-hover: #0077ed;
-  --color-accent-soft: #e8f1fd;
+  /* Brand indigo: white text on it is ~6.3:1; on its soft tint the text is ~7:1. */
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-soft: #eef0fe;
+  --color-brand-deep: #2e2a8f;
+  /* Coral highlight: decoration only (never body text). */
+  --color-coral: #ff6b4a;
+  --color-coral-soft: #fff0ec;
+
+  /* Time of day (schedule section headers). Text colours meet 4.5:1 on their tints. */
+  --color-day: #9a5800;
+  --color-day-soft: #fff5e1;
+  --color-evening: #b4361a;
+  --color-evening-soft: #ffefea;
+  --color-night: #3f37c9;
+  --color-night-soft: #eeedff;
 
   --color-positive: #1f8a4c;
   --color-positive-soft: #e7f6ed;
