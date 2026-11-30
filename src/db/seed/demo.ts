@@ -67,6 +67,7 @@ export const DEMO_USERS: DemoUser[] = [
   { email: "scheduler@demo.test", name: "Sam Scheduler", role: "scheduler", scope: "facility", facilityCodes: ["MGR"] },
   { email: "manager@demo.test", name: "Morgan Manager", role: "department_manager", scope: "department", facilityCodes: ["MGR"], department: "Dietary" },
   { email: "pool@demo.test", name: "Paula Pool", role: "pool_manager", scope: "pool" },
+  { email: "viewer@demo.test", name: "Vera Viewer", role: "viewer", scope: "organization" },
   { email: "employee@demo.test", name: "", role: "employee", scope: "organization", linkEmployee: true },
 ];
 

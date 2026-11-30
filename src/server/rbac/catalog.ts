@@ -140,6 +140,14 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     ],
   },
   {
+    key: "viewer",
+    name: "Read-only viewer",
+    description: "Can look at schedules, staffing, facilities, employees and reports. Can't change anything.",
+    defaultScope: "organization",
+    // No contact details, pay, audit log or any *.manage / approve permission.
+    permissions: ["facilities.view", "budgets.view", "schedules.view", "rules.view", "employees.view", "pool.view", "reports.view", "integrations.view"],
+  },
+  {
     key: "employee",
     name: "Employee",
     description: "Own schedule, eligible open shifts, availability and profile only.",
