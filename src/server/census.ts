@@ -206,13 +206,13 @@ async function graphToken(c: ReturnType<typeof censusMailConfig>, fetchImpl: typ
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: c.clientId!, client_secret: c.clientSecret!, scope: "https://graph.microsoft.com/.default" }),
   });
-  if (!res.ok) throw new AppError(res.status === 400 || res.status === 401 ? "Microsoft 365 refused ShiftHQ's sign-in for the census mailbox. Check the app registration's ID and secret." : `Microsoft 365 sign-in failed (${res.status}).`);
+  if (!res.ok) throw new AppError(res.status === 400 || res.status === 401 ? "Microsoft 365 refused Shift HQ's sign-in for the census mailbox. Check the app registration's ID and secret." : `Microsoft 365 sign-in failed (${res.status}).`);
   return ((await res.json()) as { access_token: string }).access_token;
 }
 
 async function graphGet<T>(path: string, token: string, fetchImpl: typeof fetch): Promise<T> {
   const res = await fetchImpl(`https://graph.microsoft.com/v1.0${path}`, { headers: { authorization: `Bearer ${token}`, prefer: 'outlook.body-content-type="html"' } });
-  if (res.status === 403) throw new AppError("Microsoft 365 says ShiftHQ isn't allowed to read that mailbox. The app registration needs the Mail.Read application permission (with admin consent) for the census mailbox.");
+  if (res.status === 403) throw new AppError("Microsoft 365 says Shift HQ isn't allowed to read that mailbox. The app registration needs the Mail.Read application permission (with admin consent) for the census mailbox.");
   if (res.status === 404) throw new AppError("The census mailbox wasn't found in Microsoft 365. Check CENSUS_MAILBOX.");
   if (!res.ok) throw new AppError(`Microsoft 365 returned an error (${res.status}).`);
   return (await res.json()) as T;

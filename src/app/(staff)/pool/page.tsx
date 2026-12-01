@@ -120,7 +120,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
                 { k: "", l: "This week" },
                 { k: "next", l: "Next week" },
               ].map((t) => (
-                <Link key={t.l} href={`/pool${t.k ? `?week=${t.k}` : ""}`} className={cn("rounded-full px-3 py-1", (t.k === "next") === (offset === 1) ? "bg-surface font-medium shadow-card" : "text-ink-2")}>
+                <Link key={t.l} href={`/pool${t.k ? `?week=${t.k}` : ""}`} className={cn("rounded-full px-3 py-1", (t.k === "next") === (offset === 1) ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
                   {t.l}
                 </Link>
               ))}

@@ -132,7 +132,7 @@ export function ScheduleBoard(props: {
             ))}
           </Select>
           <div className="flex items-center gap-3">
-            <h1 className="text-[28px] font-semibold tracking-tight sm:text-[32px]">{weekLabel}</h1>
+            <h1 className="text-[28px] font-extrabold tracking-[-0.02em] sm:text-[32px]">{weekLabel}</h1>
             <div className="flex items-center">
               <Button variant="quiet" size="icon" aria-label="Previous week" onClick={() => nav({ week: props.prevWeek })}>
                 <ChevronLeft />
@@ -180,7 +180,7 @@ export function ScheduleBoard(props: {
               role="tab"
               aria-selected={props.filters.pos === t.id}
               onClick={() => nav({ pos: t.id })}
-              className={cn("rounded-full px-5 py-1.5 text-[14px] font-medium transition-colors", props.filters.pos === t.id ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink")}
+              className={cn("rounded-full px-5 py-1.5 text-[14px] font-medium transition-colors", props.filters.pos === t.id ? "bg-accent text-white shadow-[0_6px_16px_-8px_rgba(79,70,229,0.7)]" : "text-ink-2 hover:text-ink")}
             >
               {t.name}
             </button>

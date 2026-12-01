@@ -17,7 +17,7 @@ export default async function MySchedulePage({ searchParams }: { searchParams: P
   const rows = await mySchedule(await getDb(), actor, { past, limit: 60 });
   return (
     <div>
-      <h1 className="text-[32px] font-semibold tracking-tight">My schedule</h1>
+      <h1 className="text-[32px] font-extrabold tracking-[-0.02em]">My schedule</h1>
       {notice === "callout" && (
         <div role="status" className="mt-4 rounded-2xl bg-positive-soft px-4 py-3 text-[14px] text-positive">
           Thanks for letting us know. Your manager has been notified and the shift is posted so a colleague can pick it up.
@@ -28,7 +28,7 @@ export default async function MySchedulePage({ searchParams }: { searchParams: P
           { k: "upcoming", l: "Upcoming" },
           { k: "past", l: "Past" },
         ].map((t) => (
-          <Link key={t.k} href={`/app/schedule${t.k === "past" ? "?view=past" : ""}`} className={cn("inline-flex min-h-10 items-center rounded-full px-4", (t.k === "past") === past ? "bg-surface font-medium shadow-card" : "text-ink-2")}>
+          <Link key={t.k} href={`/app/schedule${t.k === "past" ? "?view=past" : ""}`} className={cn("inline-flex min-h-10 items-center rounded-full px-4", (t.k === "past") === past ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
             {t.l}
           </Link>
         ))}

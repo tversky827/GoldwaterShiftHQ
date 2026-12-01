@@ -32,7 +32,7 @@ export function ReportFilters({ preset, from, to, facilityId, facilities, view =
     <div className="flex flex-wrap items-center gap-3">
       <div className="inline-flex flex-wrap rounded-full bg-fill p-1 text-[13px]" role="radiogroup" aria-label="Period">
         {PRESETS.map((p) => (
-          <button key={p.k} role="radio" aria-checked={preset === p.k} onClick={() => (p.k === "custom" ? go({ preset: "custom", from: custom.from, to: custom.to }) : go({ preset: p.k }))} className={cn("rounded-full px-3 py-1", preset === p.k ? "bg-surface font-medium shadow-card" : "text-ink-2")}>
+          <button key={p.k} role="radio" aria-checked={preset === p.k} onClick={() => (p.k === "custom" ? go({ preset: "custom", from: custom.from, to: custom.to }) : go({ preset: p.k }))} className={cn("rounded-full px-3 py-1", preset === p.k ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
             {p.l}
           </button>
         ))}

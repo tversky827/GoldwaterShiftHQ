@@ -13,7 +13,7 @@ export default async function PickUpPage() {
   const t = (s: { startsAt: Date; endsAt: Date; facilityName: string; facilityTimezone: string }) => shiftTimes({ ...s, positionName: "" });
   return (
     <div>
-      <h1 className="text-[32px] font-semibold tracking-tight">Pick up shifts</h1>
+      <h1 className="text-[32px] font-extrabold tracking-[-0.02em]">Pick up shifts</h1>
       <p className="mb-6 mt-1 text-[15px] text-muted">Open shifts you’re qualified and authorized for.</p>
       <PickUpList
         cards={data.available.map((c) => {

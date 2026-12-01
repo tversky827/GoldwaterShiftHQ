@@ -63,7 +63,7 @@ export function RevokeButton({ employeeId, authorizationId }: { employeeId: stri
 export function InviteDialog({ employeeId, email, hasPending }: { employeeId: string; email: string | null; hasPending: boolean }) {
   return (
     <FormDialog
-      title={hasPending ? "Send a new invitation" : "Invite to the ShiftHQ app"}
+      title={hasPending ? "Send a new invitation" : "Invite to the Shift HQ app"}
       description="Creates a one-time link that lets the employee set a password. Their account is linked to this employee record; no separate registration needed."
       action={inviteEmployeeAction}
       submitLabel="Create invitation"

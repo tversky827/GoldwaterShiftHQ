@@ -9,7 +9,7 @@ export function CardHeader({ title, description, action, className }: { title: R
   return (
     <div className={cn("flex items-start justify-between gap-4 px-6 pt-5", className)}>
       <div className="min-w-0">
-        <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>
+        <h2 className="text-[17px] font-bold tracking-tight">{title}</h2>
         {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -25,8 +25,8 @@ export function PageHeader({ title, subtitle, action, eyebrow }: { title: React.
   return (
     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        {eyebrow && <div className="mb-1 text-[13px] font-medium text-muted">{eyebrow}</div>}
-        <h1 className="text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]">{title}</h1>
+        {eyebrow && <div className="mb-1.5 text-[12px] font-bold uppercase tracking-[0.14em] text-accent">{eyebrow}</div>}
+        <h1 className="text-[28px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[34px]">{title}</h1>
         {subtitle && <p className="mt-1.5 text-[15px] text-muted">{subtitle}</p>}
       </div>
       {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
@@ -117,28 +117,47 @@ export function Td({ className, ...p }: React.TdHTMLAttributes<HTMLTableCellElem
 export function EmptyState({ icon, title, description, action }: { icon?: React.ReactNode; title: string; description?: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      {icon && <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-fill text-muted [&_svg]:size-6">{icon}</div>}
-      <h3 className="text-[17px] font-semibold">{title}</h3>
+      {icon && <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent-soft to-coral-soft text-accent [&_svg]:size-6">{icon}</div>}
+      <h3 className="text-[17px] font-bold">{title}</h3>
       {description && <p className="mt-1 max-w-sm text-[14px] text-muted">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }
 
+const statStripe: Record<Tone, string> = {
+  neutral: "from-periwinkle to-periwinkle",
+  accent: "from-accent to-periwinkle",
+  positive: "from-positive to-[#7fd1a2]",
+  caution: "from-caution to-[#ffc46b]",
+  critical: "from-critical to-coral",
+};
 export function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: Tone }) {
   return (
-    <div className="rounded-2xl border border-black/[0.04] bg-surface p-5 shadow-card">
-      <div className="text-[13px] text-muted">{label}</div>
-      <div className={cn("tabular mt-1 text-[28px] font-semibold tracking-tight", tone === "critical" && "text-critical", tone === "caution" && "text-caution", tone === "positive" && "text-positive")}>{value}</div>
+    <div className="relative overflow-hidden rounded-2xl border border-black/[0.04] bg-surface p-5 shadow-card">
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1 bg-gradient-to-r", statStripe[tone ?? "accent"])} />
+      <div className="text-[13px] font-medium text-muted">{label}</div>
+      <div className={cn("tabular mt-1 text-[30px] font-extrabold tracking-[-0.02em]", tone === "critical" && "text-critical", tone === "caution" && "text-caution", tone === "positive" && "text-positive")}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-faint">{hint}</div>}
     </div>
   );
 }
 
+/* Friendly, stable colour per person (text meets 4.5:1 on each tint). */
+const AVATAR_TINTS = [
+  "bg-accent-soft text-accent",
+  "bg-coral-soft text-coral-ink",
+  "bg-periwinkle-soft text-brand-deep",
+  "bg-positive-soft text-positive",
+  "bg-day-soft text-day",
+  "bg-night-soft text-night",
+];
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return (
-    <span aria-hidden className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e8e8ed] to-[#d2d2d7] text-[13px] font-semibold text-ink-2", className)}>
+    <span aria-hidden className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold", AVATAR_TINTS[h % AVATAR_TINTS.length], className)}>
       {letters}
     </span>
   );

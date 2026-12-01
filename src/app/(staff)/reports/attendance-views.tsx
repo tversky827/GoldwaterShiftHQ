@@ -37,7 +37,7 @@ export function AttendanceViews({ view, a }: { view: string; a: AttendanceReport
           <Stat label="Median notice" value={medNotice === null ? "—" : `${n(medNotice, 1)} h`} hint="Before the shift started" />
           <Stat label="Most call-offs" value={a.callOffsByPerson[0]?.count ?? "—"} hint={a.callOffsByPerson[0]?.employee ?? "No call-offs"} />
         </div>
-        <Section title="Call-offs" description="Recorded in ShiftHQ (“I can’t make it”, or by staff)." count={a.callOffs.total} empty="No call-offs in this period.">
+        <Section title="Call-offs" description="Recorded in Shift HQ (“I can’t make it”, or by staff)." count={a.callOffs.total} empty="No call-offs in this period.">
           <Table>
             <thead>
               <tr>

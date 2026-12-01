@@ -11,7 +11,7 @@ export default async function AvailabilityPage() {
   const a = await myAvailability(await getDb(), actor);
   return (
     <div>
-      <h1 className="mb-6 text-[32px] font-semibold tracking-tight">My availability</h1>
+      <h1 className="mb-6 text-[32px] font-extrabold tracking-[-0.02em]">My availability</h1>
       <AvailabilityForm {...a} />
     </div>
   );

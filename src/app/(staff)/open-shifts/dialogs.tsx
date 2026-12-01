@@ -154,7 +154,7 @@ function DecisionFields({ reasons }: { reasons: string[] }) {
           { v: "approve", l: "Approve" },
           { v: "reject", l: "Decline" },
         ].map((o) => (
-          <button key={o.v} type="button" role="radio" aria-checked={decision === o.v} onClick={() => setDecision(o.v)} className={cn("rounded-full px-4 py-1.5", decision === o.v ? "bg-surface font-medium shadow-card" : "text-ink-2")}>
+          <button key={o.v} type="button" role="radio" aria-checked={decision === o.v} onClick={() => setDecision(o.v)} className={cn("rounded-full px-4 py-1.5", decision === o.v ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
             {o.l}
           </button>
         ))}

@@ -336,7 +336,7 @@ async function CensusCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof
         <p className="text-[14px] text-ink-2">
           {auto ? (
             <>
-              Automatic: ShiftHQ checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour.
+              Automatic: Shift HQ checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour.
             </>
           ) : (
             <>Automatic pickup isn’t set up yet (see docs/integrations/10-census-mailbox.md). Until then, paste the census email below.</>

@@ -137,7 +137,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                     {e.positions[0] ? (
                       <span className="font-medium">{e.positions[0]}</span>
                     ) : e.paycorPosition ? (
-                      <span className="text-caution" title="This Paycor job title isn't matched to a ShiftHQ job type yet. Map it in Settings → Integrations → Mappings.">
+                      <span className="text-caution" title="This Paycor job title isn't matched to a Shift HQ job type yet. Map it in Settings → Integrations → Mappings.">
                         {e.paycorPosition} · not mapped
                       </span>
                     ) : (

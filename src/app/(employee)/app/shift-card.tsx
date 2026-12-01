@@ -1,3 +1,4 @@
+import { ShiftArcs } from "@/components/brand";
 import { ChevronRight, MapPin } from "lucide-react";
 import Link from "next/link";
 import { timezoneShort } from "@/lib/format";
@@ -47,14 +48,14 @@ export function ShiftRow({ s, href }: { s: ShiftLike; href?: string }) {
 export function NextShiftCard({ s, label = "Your next shift" }: { s: ShiftLike; label?: string }) {
   const { day, range, tz } = shiftTimes(s);
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#6d63ff] via-[#4f46e5] to-[#3a32c4] p-6 text-white shadow-[0_12px_40px_rgba(79,70,229,0.35)]">
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[#ff6b4a] opacity-25 blur-2xl" />
-      <div className="relative text-[13px] font-medium opacity-80">{label}</div>
-      <div className="mt-2 text-[26px] font-semibold leading-tight tracking-tight">{day}</div>
-      <div className="tabular mt-1 text-[17px] opacity-95">
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-accent via-[#3b35b8] to-midnight p-6 text-white shadow-[0_14px_40px_-12px_rgba(79,70,229,0.6)]">
+      <ShiftArcs className="-bottom-6 -right-6 size-36 opacity-25" />
+      <div className="relative text-[12px] font-bold uppercase tracking-[0.14em] text-periwinkle">{label}</div>
+      <div className="relative mt-2 text-[28px] font-extrabold leading-tight tracking-[-0.02em]">{day}</div>
+      <div className="tabular relative mt-1 text-[17px] opacity-95">
         {range} <span className="text-[13px] opacity-75">{tz}</span>
       </div>
-      <div className="mt-4 flex items-center gap-1.5 text-[14px] opacity-90">
+      <div className="relative mt-4 flex items-center gap-1.5 text-[14px] opacity-90">
         <MapPin className="size-4" /> {s.facilityName} · {s.positionName}
       </div>
     </div>

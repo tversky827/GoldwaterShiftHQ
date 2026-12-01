@@ -1,5 +1,6 @@
 import { Bell, CalendarPlus, Hourglass } from "lucide-react";
 import Link from "next/link";
+import { BrandMark } from "@/components/brand";
 import { getDb } from "@/db";
 import { requireActor } from "@/server/context";
 import { openShiftsForMe } from "@/server/marketplace/claims";
@@ -30,9 +31,12 @@ export default async function EmployeeHome() {
 
   return (
     <div className="space-y-8">
-      <header>
-        <p className="text-[15px] text-muted">{greeting()},</p>
-        <h1 className="text-[32px] font-semibold tracking-tight">{first}</h1>
+      <header className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-[15px] font-medium text-muted">{greeting()},</p>
+          <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.02em]">{first}</h1>
+        </div>
+        <BrandMark className="mb-1 size-10" />
       </header>
 
       {home.next ? (
@@ -46,11 +50,11 @@ export default async function EmployeeHome() {
       )}
 
       <Link href="/app/shifts" className="flex items-center gap-4 rounded-2xl border border-black/[0.04] bg-surface p-4 shadow-card">
-        <span className="flex size-11 items-center justify-center rounded-full bg-accent-soft text-accent">
+        <span className="flex size-11 items-center justify-center rounded-2xl bg-coral-soft text-coral-ink">
           <CalendarPlus className="size-5" />
         </span>
         <span className="flex-1">
-          <span className="block text-[16px] font-semibold">Pick up a shift</span>
+          <span className="block text-[16px] font-bold">Pick up a shift</span>
           <span className="block text-[13px] text-muted">{openCount ? `${openCount} open shift${openCount === 1 ? "" : "s"} you’re eligible for` : "No open shifts for you right now"}</span>
         </span>
       </Link>
@@ -68,7 +72,7 @@ export default async function EmployeeHome() {
 
       {home.upcoming.length > 0 && (
         <section>
-          <h2 className="mb-1 text-[20px] font-semibold tracking-tight">Coming up</h2>
+          <h2 className="mb-1 text-[20px] font-bold tracking-tight">Coming up</h2>
           <div className="divide-y divide-line">
             {home.upcoming.map((s) => (
               <ShiftRow key={s.id} s={s} href={new Date(s.startsAt) <= new Date() ? undefined : `/app/schedule/${s.id}`} />

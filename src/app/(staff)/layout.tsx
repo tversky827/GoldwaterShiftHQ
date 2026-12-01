@@ -38,39 +38,39 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       {actor.isDemo && <DemoBanner />}
       <div className="lg:flex">
         {/* Sidebar (desktop) */}
-        <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-gradient-to-b from-[#f3f2ff] via-surface/80 to-surface/80 px-3 py-5 lg:flex">
-          <Link href="/" className="mb-6 flex items-center px-3" aria-label="ShiftHQ home">
-            <BrandLogo />
+        <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col overflow-hidden bg-midnight px-3 py-5 text-white lg:flex">
+          <Link href="/" className="relative mb-7 flex items-center px-3" aria-label="Shift HQ home">
+            <BrandLogo tone="dark" width={136} />
           </Link>
-          <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
+          <nav className="relative flex flex-1 flex-col gap-0.5" aria-label="Main">
             {nav.map((n) => (
               <NavLink
                 key={n.href}
                 href={n.href}
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] text-ink-2 transition-colors hover:bg-fill [&_svg]:size-[18px] [&_svg]:text-muted"
-                activeClassName="bg-accent-soft font-medium text-accent [&_svg]:text-accent"
+                className="relative flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-white/75 transition-colors hover:bg-white/[0.07] hover:text-white [&_svg]:size-[18px] [&_svg]:text-periwinkle/80"
+                activeClassName="bg-white/[0.12] !text-white [&_svg]:!text-coral before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-coral"
               >
                 {n.icon}
                 {n.label}
               </NavLink>
             ))}
           </nav>
-          <div className="border-t border-line pt-4">
+          <div className="relative border-t border-white/10 pt-4">
             <div className="flex items-center gap-3 px-3">
-              <Avatar name={actor.displayName} />
+              <Avatar name={actor.displayName} className="bg-periwinkle text-midnight" />
               <div className="min-w-0">
-                <div className="truncate text-[14px] font-medium">{actor.displayName}</div>
-                <div className="truncate text-[12px] text-muted">{roleSummary(actor)}</div>
+                <div className="truncate text-[14px] font-semibold">{actor.displayName}</div>
+                <div className="truncate text-[12px] text-white/60">{roleSummary(actor)}</div>
               </div>
             </div>
             <div className="mt-3 flex flex-col gap-0.5">
               {actor.employeeId && (
-                <Link href="/app" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-ink-2 hover:bg-fill [&_svg]:size-4 [&_svg]:text-muted">
+                <Link href="/app" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-white/75 hover:bg-white/[0.07] hover:text-white [&_svg]:size-4 [&_svg]:text-periwinkle/80">
                   <Smartphone /> My schedule
                 </Link>
               )}
               <form action={signOutAction}>
-                <button className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] text-ink-2 hover:bg-fill [&_svg]:size-4 [&_svg]:text-muted">
+                <button className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] text-white/75 hover:bg-white/[0.07] hover:text-white [&_svg]:size-4 [&_svg]:text-periwinkle/80">
                   <LogOut /> Sign out
                 </button>
               </form>
@@ -79,20 +79,20 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         </aside>
 
         {/* Top bar (tablet / phone) */}
-        <header className="glass sticky top-0 z-30 border-b border-line lg:hidden">
+        <header className="sticky top-0 z-30 bg-midnight text-white lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <Link href="/" className="flex items-center" aria-label="ShiftHQ home">
-              <BrandLogo />
+            <Link href="/" className="flex items-center" aria-label="Shift HQ home">
+              <BrandLogo tone="dark" width={120} />
             </Link>
             <form action={signOutAction}>
-              <button className="rounded-full p-2 text-muted hover:bg-fill" aria-label="Sign out">
+              <button className="rounded-full p-2 text-white/75 hover:bg-white/10" aria-label="Sign out">
                 <LogOut className="size-5" />
               </button>
             </form>
           </div>
           <nav className="flex gap-1 overflow-x-auto px-3 pb-2" aria-label="Main">
             {nav.map((n) => (
-              <NavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14px] text-ink-2" activeClassName="bg-accent text-white">
+              <NavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14px] font-medium text-white/75" activeClassName="bg-white !text-midnight">
                 {n.label}
               </NavLink>
             ))}

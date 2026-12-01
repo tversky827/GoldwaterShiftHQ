@@ -34,7 +34,7 @@ export default async function EmployeeLayout({ children }: { children: ReactNode
       <nav className="glass safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line" aria-label="App">
         <div className="mx-auto grid max-w-xl grid-cols-5">
           {TABS.map(({ href, label, icon: Icon, exact }) => (
-            <NavLink key={href} href={href} exact={exact} className="flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-faint" activeClassName="text-accent">
+            <NavLink key={href} href={href} exact={exact} className="relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-faint" activeClassName="!text-accent after:absolute after:top-0 after:h-[3px] after:w-8 after:rounded-b-full after:bg-coral">
               <Icon className="size-6" strokeWidth={1.75} />
               {label}
             </NavLink>

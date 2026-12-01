@@ -52,7 +52,7 @@ export function logProvider(channel: ExternalChannel): NotificationProvider {
 }
 
 const emailText = (to: Recipient, m: OutgoingMessage) =>
-  `Hi ${to.displayName.split(" ")[0]},\n\n${m.body}\n\nOpen ShiftHQ: ${m.link}\n\nYou can change which messages you get in ShiftHQ under Profile, Notifications.`;
+  `Hi ${to.displayName.split(" ")[0]},\n\n${m.body}\n\nOpen Shift HQ: ${m.link}\n\nYou can change which messages you get in Shift HQ under Profile, Notifications.`;
 
 export function smtpProvider(): NotificationProvider | undefined {
   const host = env("SMTP_HOST");
@@ -91,7 +91,7 @@ export function sendgridProvider(fetchImpl: typeof fetch = fetch): NotificationP
         {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: env("NOTIFY_EMAIL_FROM_NAME") ?? "ShiftHQ" }, subject: m.title, content: [{ type: "text/plain", value: emailText(to, m) }] }),
+          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: env("NOTIFY_EMAIL_FROM_NAME") ?? "Shift HQ" }, subject: m.title, content: [{ type: "text/plain", value: emailText(to, m) }] }),
         },
         { retries: 2, retryServerErrors: false, fetchImpl },
       );
@@ -125,7 +125,7 @@ export function twilioProvider(fetchImpl: typeof fetch = fetch): NotificationPro
 
 /** Short, single-segment-friendly text with the opt-out reminder. */
 export function smsText(m: OutgoingMessage) {
-  const core = `ShiftHQ: ${m.title}. ${m.body}`.replace(/\s+/g, " ").trim();
+  const core = `Shift HQ: ${m.title}. ${m.body}`.replace(/\s+/g, " ").trim();
   const tail = ` ${m.link} Reply STOP to opt out.`;
   const max = 300 - tail.length;
   return (core.length > max ? `${core.slice(0, max - 1)}…` : core) + tail;

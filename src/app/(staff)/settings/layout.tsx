@@ -17,7 +17,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
   ].filter(Boolean) as { href: string; label: string }[];
   return (
     <div>
-      <h1 className="mb-5 text-[28px] font-semibold tracking-tight sm:text-[32px]">Settings</h1>
+      <h1 className="mb-5 text-[28px] font-extrabold tracking-[-0.02em] sm:text-[32px]">Settings</h1>
       <nav className="-mx-1 mb-8 flex gap-1 overflow-x-auto border-b border-line pb-3" aria-label="Settings">
         {items.map((i) => (
           <NavLink key={i.href} href={i.href} className="whitespace-nowrap rounded-full px-4 py-1.5 text-[14px] text-ink-2 hover:bg-fill" activeClassName="bg-ink text-white hover:bg-ink">

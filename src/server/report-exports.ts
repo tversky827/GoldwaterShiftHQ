@@ -117,7 +117,7 @@ export function buildSheets(r: LaborReport): Sheet[] {
 
 export function aboutRows(r: LaborReport, actor: Actor): Cell[][] {
   return [
-    ["ShiftHQ labor report"],
+    ["Shift HQ labor report"],
     ["Period", r.period.label],
     ["Facilities", r.scope.selected ? (r.facilities[0]?.name ?? "") : `${r.facilities.length} (all you have access to)`],
     ["Generated", local(new Date(), r.timeZone)],
@@ -156,7 +156,7 @@ export function toCsv(sheet: Sheet): string {
 export async function toXlsx(sheets: Sheet[], about: Cell[][]): Promise<Buffer> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "ShiftHQ";
+  wb.creator = "Shift HQ";
   wb.created = new Date();
   for (const s of sheets) {
     const ws = wb.addWorksheet(s.name, { views: [{ state: "frozen", ySplit: 1 }] });
