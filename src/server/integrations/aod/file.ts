@@ -19,6 +19,7 @@ export const HEADER_ALIASES = {
   firstName: ["first name", "firstname"],
   lastName: ["last name", "lastname"],
   facility: ["facility", "location", "home location", "workgroup", "department", "site"],
+  jobTitle: ["job", "job title", "position"],
   workDate: ["date", "work date", "punch date", "shift date"],
   punchIn: ["in", "punch in", "time in", "in punch", "clock in"],
   punchOut: ["out", "punch out", "time out", "out punch", "clock out"],
@@ -99,6 +100,7 @@ export function parseAodExport(csvText: string, fileName = "upload.csv"): Parsed
     const rec = {
       aodEmployeeKey: key,
       facility: get(r, "facility"),
+      jobTitle: get(r, "jobTitle"),
       workDate,
       punchIn: toIso(dateRaw, get(r, "punchIn")),
       punchOut: toIso(dateRaw, get(r, "punchOut")),

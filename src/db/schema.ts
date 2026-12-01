@@ -876,6 +876,8 @@ export const timekeepingRecords = pgTable(
     employeeId: uuid().references(() => employees.id),
     facilityId: uuid().references(() => facilities.id),
     externalFacility: text(),
+    /** Job worked, from the AOD work group (e.g. "CNA"); used to split nursing hours. */
+    externalJob: text(),
     workDate: date().notNull(),
     punchIn: ts(),
     punchOut: ts(),

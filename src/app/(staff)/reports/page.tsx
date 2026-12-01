@@ -45,6 +45,47 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </div>
 
       <Card>
+        <CardHeader title="Hours per patient day" description="Clocked hours on days with a census ÷ residents in house. Nursing = CNA and Nurse (RN, LPN); Total = every job. Census comes from the daily census email." />
+        {t.residentDays ? (
+          <Table>
+            <thead>
+              <tr>
+                <Th>Facility</Th>
+                <Th className="text-right">Avg census</Th>
+                <Th className="text-right">Census days</Th>
+                <Th className="text-right">Nursing HPPD</Th>
+                <Th className="text-right">Total HPPD</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.facilities.map((f) => (
+                <tr key={f.id}>
+                  <Td>
+                    <span className="font-medium">{f.code}</span> <span className="text-[13px] text-muted">{f.name}</span>
+                  </Td>
+                  <Td className="tabular text-right">{f.avgCensus ?? "—"}</Td>
+                  <Td className={cn("tabular text-right", f.censusDays < r.period.days && "text-caution")}>{f.censusDays ? `${f.censusDays} of ${r.period.days}` : "—"}</Td>
+                  <Td className="tabular text-right font-medium">{f.nursingHppd ?? "—"}</Td>
+                  <Td className="tabular text-right">{f.totalHppd ?? "—"}</Td>
+                </tr>
+              ))}
+              {r.facilities.length > 1 && (
+                <tr className="font-medium">
+                  <Td>All selected facilities</Td>
+                  <Td />
+                  <Td />
+                  <Td className="tabular text-right">{t.nursingHppd ?? "—"}</Td>
+                  <Td className="tabular text-right">{t.totalHppd ?? "—"}</Td>
+                </tr>
+              )}
+            </tbody>
+          </Table>
+        ) : (
+          <EmptyState title="No census for this period" description="Hours per patient day appear once the daily census is coming in (Settings → Integrations → Daily census)." />
+        )}
+      </Card>
+
+      <Card>
         <CardHeader title="Hours by facility" description="Budget from staffing budgets, scheduled from assignments, clocked from timekeeping." />
         {t.budgetHours === 0 && r.facilities.length > 0 && (
           <div className="mx-6 mb-2 rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No staffing budget was in effect for {r.period.label}. A budget counts from its start date (see each facility’s Staffing budget), so earlier periods show no budget hours.</div>

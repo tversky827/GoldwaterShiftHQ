@@ -195,7 +195,7 @@ export function aodTimestamp(ts: string, timeZone: string): Date | null {
  * time (shown as a missing punch); an unmatched Out is dropped.
  */
 export function pairTransactions(rows: Node[], timeZone: string): AttendanceRecord[] {
-  type P = { key: string; filekey: string; at: Date; raw: string; facility?: string; kind: "in" | "out" | "toggle" | "ignore" };
+  type P = { key: string; filekey: string; at: Date; raw: string; facility?: string; jobTitle?: string; kind: "in" | "out" | "toggle" | "ignore" };
   const punches: P[] = [];
   for (const r of rows) {
     const at = aodTimestamp(text(r.TimeStamp), timeZone);
@@ -203,7 +203,7 @@ export function pairTransactions(rows: Node[], timeZone: string): AttendanceReco
     const t = Number(text(r.TransType) || "0");
     const base = t & 255;
     const kind: P["kind"] = t & 256 || base === 3 ? "in" : t & 512 || base === 4 ? "out" : base === 0 || base === 1 || base === 99 ? "toggle" : "ignore";
-    punches.push({ key: text(r.EmpID) || text(r.Filekey), filekey: text(r.Filekey), at, raw: text(r.TimeStamp), facility: aodFacilityFromWorkgroup(text(r.WGDescr)), kind });
+    punches.push({ key: text(r.EmpID) || text(r.Filekey), filekey: text(r.Filekey), at, raw: text(r.TimeStamp), facility: aodFacilityFromWorkgroup(text(r.WGDescr)), jobTitle: parseAodWorkgroup(text(r.WGDescr)).jobTitle, kind });
   }
   const byEmp = new Map<string, P[]>();
   for (const p of punches) if (p.kind !== "ignore") byEmp.set(p.filekey || p.key, [...(byEmp.get(p.filekey || p.key) ?? []), p]);
@@ -212,6 +212,7 @@ export function pairTransactions(rows: Node[], timeZone: string): AttendanceReco
     id: crypto.createHash("sha256").update(`aod|${a.filekey}|${a.raw}`).digest("hex").slice(0, 24),
     aodEmployeeKey: a.key,
     facility: a.facility,
+    jobTitle: a.jobTitle,
     workDate: a.raw.slice(0, 10),
     punchIn: a.at.toISOString(),
     punchOut: b?.at.toISOString(),

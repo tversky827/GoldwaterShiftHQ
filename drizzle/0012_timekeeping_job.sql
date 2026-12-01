@@ -1,0 +1,1 @@
+ALTER TABLE "timekeeping_records" ADD COLUMN "external_job" text;

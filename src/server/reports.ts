@@ -8,6 +8,10 @@
  *   Overtime   ESTIMATE: per person per workweek across all facilities, hours
  *              over the overtime rule's threshold (clocked hours for past days,
  *              scheduled for later), split across facilities by where they worked
+ *   HPPD       hours per patient (resident) day = clocked hours on days with a census
+ *              ÷ residents in house summed over those days. "Nursing" counts the job
+ *              types that are scheduled (have staffing numbers, e.g. CNA and Nurse) and
+ *              any job type that also fills them (RN, LPN); "Total" counts every job.
  *   Fill rate  filled openings / required openings
  *   Time to fill  from when an open shift was published to when a pick-up was approved
  *
@@ -17,6 +21,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-or
 import type { Db } from "@/db";
 import {
   callouts,
+  employeePositions,
   employees,
   facilities,
   marketplaceListings,
@@ -31,6 +36,7 @@ import {
   timekeepingRecords,
 } from "@/db/schema";
 import { addDaysStr, dayOfWeek, isDateStr, localDate, weekStartOf, zonedToUtc } from "@/lib/tz";
+import { censusFor } from "./census";
 import { AppError, ForbiddenError } from "./errors";
 import { paidHours } from "./facilities";
 import { facilityScope, type Actor } from "./rbac/access";
@@ -120,6 +126,11 @@ export interface FacilityReportRow {
   requiredHours: number;
   scheduledHours: number;
   clockedHours: number;
+  residentDays: number;
+  censusDays: number;
+  avgCensus: number | null;
+  nursingHppd: number | null;
+  totalHppd: number | null;
   approvedHours: number;
   requiredSlots: number;
   filledSlots: number;
@@ -189,6 +200,28 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
         .from(timekeepingRecords)
         .where(and(inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, period.from), lte(timekeepingRecords.workDate, period.to)))
         .groupBy(timekeepingRecords.facilityId);
+
+  // ---- Hours per patient day (only days that have a census)
+  const census = empty ? [] : await censusFor(db, actor.organizationId, ids, period.from, period.to);
+  const nursing = empty ? { ids: new Set<string>(), names: new Set<string>() } : await nursingJobTypes(db, actor.organizationId, ids);
+  const tkDays = empty || !census.length
+    ? []
+    : await db
+        .select({ facilityId: timekeepingRecords.facilityId, workDate: timekeepingRecords.workDate, employeeId: timekeepingRecords.employeeId, job: timekeepingRecords.externalJob, hours: sql<number>`coalesce(sum(${timekeepingRecords.hours}), 0)::float` })
+        .from(timekeepingRecords)
+        .where(and(inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, period.from), lte(timekeepingRecords.workDate, period.to)))
+        .groupBy(timekeepingRecords.facilityId, timekeepingRecords.workDate, timekeepingRecords.employeeId, timekeepingRecords.externalJob);
+  const tkEmpIds = [...new Set(tkDays.map((t) => t.employeeId).filter((x): x is string => !!x))];
+  const empJobs = new Map<string, string[]>();
+  if (tkEmpIds.length)
+    for (const r of await db.select({ e: employeePositions.employeeId, p: employeePositions.positionId }).from(employeePositions).where(inArray(employeePositions.employeeId, tkEmpIds))) empJobs.set(r.e, [...(empJobs.get(r.e) ?? []), r.p]);
+  const isNursing = (t: { job: string | null; employeeId: string | null }) => (t.job ? nursing.names.has(t.job.trim().toLowerCase()) : !!t.employeeId && (empJobs.get(t.employeeId) ?? []).some((p) => nursing.ids.has(p)));
+  const ppd = new Map<string, { residentDays: number; censusDays: number; nursingHours: number; totalHours: number }>();
+  for (const f of facs) {
+    const days = new Map(census.filter((c) => c.facilityId === f.id).map((c) => [c.date, c.residents]));
+    const hrs = tkDays.filter((t) => t.facilityId === f.id && days.has(t.workDate));
+    ppd.set(f.id, { residentDays: [...days.values()].reduce((a, b) => a + b, 0), censusDays: days.size, nursingHours: hrs.filter(isNursing).reduce((a, t) => a + t.hours, 0), totalHours: hrs.reduce((a, t) => a + t.hours, 0) });
+  }
 
   // ---- Overtime estimate: each workweek touching the period, every person who worked in scope
   const threshold = overtime?.weeklyThresholdHours ? Number(overtime.weeklyThresholdHours) : null;
@@ -276,6 +309,11 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
       scheduledHours: r1(scheduledHours),
       clockedHours: r1(t?.hours ?? 0),
       approvedHours: r1(t?.approved ?? 0),
+      residentDays: ppd.get(f.id)?.residentDays ?? 0,
+      censusDays: ppd.get(f.id)?.censusDays ?? 0,
+      avgCensus: ppd.get(f.id)?.censusDays ? r1(ppd.get(f.id)!.residentDays / ppd.get(f.id)!.censusDays) : null,
+      nursingHppd: ppd.get(f.id)?.residentDays ? Math.round((ppd.get(f.id)!.nursingHours / ppd.get(f.id)!.residentDays) * 100) / 100 : null,
+      totalHppd: ppd.get(f.id)?.residentDays ? Math.round((ppd.get(f.id)!.totalHours / ppd.get(f.id)!.residentDays) * 100) / 100 : null,
       requiredSlots,
       filledSlots,
       fillRate: pct(filledSlots, requiredSlots),
@@ -309,6 +347,15 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
     scheduledHours: r1(sum("scheduledHours")),
     clockedHours: r1(sum("clockedHours")),
     approvedHours: r1(sum("approvedHours")),
+    residentDays: sum("residentDays"),
+    nursingHppd: (() => {
+      const rd = [...ppd.values()].reduce((a, v) => a + v.residentDays, 0);
+      return rd ? Math.round(([...ppd.values()].reduce((a, v) => a + v.nursingHours, 0) / rd) * 100) / 100 : null;
+    })(),
+    totalHppd: (() => {
+      const rd = [...ppd.values()].reduce((a, v) => a + v.residentDays, 0);
+      return rd ? Math.round(([...ppd.values()].reduce((a, v) => a + v.totalHours, 0) / rd) * 100) / 100 : null;
+    })(),
     requiredSlots: sum("requiredSlots"),
     filledSlots: sum("filledSlots"),
     fillRate: pct(sum("filledSlots"), sum("requiredSlots")),
@@ -364,4 +411,18 @@ export async function weekAtAGlance(db: Db, actor: Actor, now = new Date()) {
   if (facilityScope(actor, "reports.view") !== "all" && !(facilityScope(actor, "reports.view") as string[]).length) return null;
   const r = await laborReport(db, actor, { preset: "this_week" }, now);
   return { period: r.period, totals: r.totals, overtimeThreshold: r.overtimeThreshold };
+}
+
+/** Job types counted as nursing for HPPD: those scheduled at these facilities (staffing numbers > 0) plus any that also fill them. */
+async function nursingJobTypes(db: Db, organizationId: string, facilityIds: string[]) {
+  const budgeted = await db
+    .selectDistinct({ id: staffingBudgetRequirements.positionId })
+    .from(staffingBudgetRequirements)
+    .innerJoin(staffingBudgetTemplates, eq(staffingBudgetTemplates.id, staffingBudgetRequirements.templateId))
+    .where(and(inArray(staffingBudgetTemplates.facilityId, facilityIds), eq(staffingBudgetTemplates.isActive, true), sql`${staffingBudgetRequirements.requiredCount} > 0`));
+  const core = new Set(budgeted.map((b) => b.id));
+  const all = await db.select({ id: positions.id, code: positions.code, name: positions.name, alsoFills: positions.alsoFills }).from(positions).where(eq(positions.organizationId, organizationId));
+  const ids = new Set(all.filter((p) => core.has(p.id) || (p.alsoFills ?? []).some((x) => core.has(x))).map((p) => p.id));
+  const names = new Set(all.filter((p) => ids.has(p.id)).flatMap((p) => [p.code.toLowerCase(), p.name.toLowerCase()]));
+  return { ids, names };
 }

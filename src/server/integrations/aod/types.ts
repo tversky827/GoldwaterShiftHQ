@@ -21,6 +21,8 @@ export interface AttendanceRecord {
   id: string;
   aodEmployeeKey: string;
   facility?: string;
+  /** Job worked (from the AOD work group), e.g. "CNA". */
+  jobTitle?: string;
   workDate: string; // YYYY-MM-DD
   punchIn?: string; // ISO
   punchOut?: string; // ISO
