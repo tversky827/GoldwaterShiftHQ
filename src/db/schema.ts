@@ -841,6 +841,30 @@ export const ruleOverrides = pgTable("rule_overrides", {
 
 /* --------------------------------------------------- time & integrations */
 
+/**
+ * Daily census per facility (residents in house), e.g. from the corporate census
+ * email. Aggregate counts only: never resident names. Used for hours per patient day.
+ */
+export const facilityCensus = pgTable(
+  "facility_census",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    facilityId: uuid().notNull().references(() => facilities.id),
+    censusDate: date().notNull(),
+    /** "Ending census in house". */
+    residents: integer().notNull(),
+    licensedBeds: integer(),
+    /** Payer mix and other columns from the report, by column name (numbers only). */
+    details: jsonb(),
+    source: text().notNull(),
+    sourceRef: text(),
+    receivedAt: ts().notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [unique("facility_census_day_uq").on(t.facilityId, t.censusDate), index("facility_census_org_date_idx").on(t.organizationId, t.censusDate), check("facility_census_residents_ck", sql`${t.residents} >= 0`)],
+);
+
 export const timekeepingRecords = pgTable(
   "timekeeping_records",
   {

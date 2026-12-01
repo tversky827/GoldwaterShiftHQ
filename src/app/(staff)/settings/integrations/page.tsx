@@ -12,7 +12,8 @@ import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
 import { hasOrgWide } from "@/server/rbac/access";
-import { ConnectionButtons, ImportStructureButton, MapValueForm } from "./integration-controls";
+import { CheckCensusButton, ConnectionButtons, ImportStructureButton, MapValueForm, PasteCensusDialog } from "./integration-controls";
+import { censusMailConfig, censusMailConfigured, latestCensus } from "@/server/census";
 
 export const metadata = { title: "Integrations" };
 export const dynamic = "force-dynamic";
@@ -155,6 +156,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
               </Card>
             );
           })}
+          <CensusCard db={db} actor={actor} manage={manage} />
           <p className="text-[13px] text-faint lg:col-span-2">
             Setup guides for both systems are in <code>docs/integrations</code>. The platform only reads from Paycor and Attendance on Demand; it never writes payroll, employee or timecard changes back.
           </p>
@@ -307,6 +309,49 @@ function ReconciliationTab({ issues }: { issues: Awaited<ReturnType<typeof recon
           </ul>
         )}
       </div>
+    </Card>
+  );
+}
+
+async function CensusCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof getDb>>; actor: Awaited<ReturnType<typeof requireStaff>>; manage: boolean }) {
+  const latest = await latestCensus(db, actor.organizationId);
+  const facs = (await listFacilities(db, actor)).filter((f) => f.isActive);
+  const dates = [...latest.values()].map((v) => v.date).sort();
+  const newest = dates.at(-1) ?? null;
+  const behind = facs.filter((f) => !latest.get(f.id) || latest.get(f.id)!.date < (newest ?? ""));
+  const auto = censusMailConfigured();
+  const c = censusMailConfig();
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Daily census"
+        description="Residents in house per building, for hours per patient day. Read from the corporate census email: totals only, never resident names."
+        action={
+          <Badge tone={newest ? "positive" : "neutral"} className="text-[13px]">
+            {newest ? `Latest: ${newest}` : "No census yet"}
+          </Badge>
+        }
+      />
+      <CardBody className="space-y-4">
+        <p className="text-[14px] text-ink-2">
+          {auto ? (
+            <>
+              Automatic: ShiftHQ checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour.
+            </>
+          ) : (
+            <>Automatic pickup isn’t set up yet (see docs/integrations/10-census-mailbox.md). Until then, paste the census email below.</>
+          )}
+        </p>
+        {newest && behind.length > 0 && (
+          <div className="rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No census for {newest} yet at: {behind.map((f) => f.name).join(", ")}.</div>
+        )}
+        {manage && (
+          <div className="flex flex-wrap gap-2">
+            {auto && <CheckCensusButton />}
+            <PasteCensusDialog />
+          </div>
+        )}
+      </CardBody>
     </Card>
   );
 }

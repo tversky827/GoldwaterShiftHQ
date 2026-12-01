@@ -85,6 +85,28 @@ export async function syncNowAction(_: FormState, fd: FormData): Promise<FormSta
   return res;
 }
 
+export async function checkCensusAction(_: FormState): Promise<FormState> {
+  const res = await runAction(async ({ db, actor }) => {
+    const { fetchCensusFromMailbox } = await import("@/server/census");
+    const { hasOrgWide } = await import("@/server/rbac/access");
+    if (!hasOrgWide(actor, "integrations.manage")) return { ok: false, error: "Only corporate administrators can do this." };
+    const r = await fetchCensusFromMailbox(db, actor.organizationId);
+    return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  return res;
+}
+
+export async function pasteCensusAction(_: FormState, fd: FormData): Promise<FormState> {
+  const res = await runAction(async ({ db, actor, audit }) => {
+    const { importCensusText } = await import("@/server/census");
+    const r = await importCensusText(db, actor, audit, String(fd.get("content") ?? ""));
+    return { ok: true, message: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  return res;
+}
+
 export async function importAodStructureAction(_: FormState): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
     const r = await importAodStructure(db, actor, audit);

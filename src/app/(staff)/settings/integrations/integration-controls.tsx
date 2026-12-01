@@ -2,7 +2,9 @@
 
 import { ActionButton, ActionForm } from "@/components/ui/action-form";
 import { SelectField, TextField } from "@/components/ui/fields";
-import { importAodStructureAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { FormDialog } from "@/components/ui/action-form";
+import { Button } from "@/components/ui/button";
 
 export function ConnectionButtons({ provider, canSync }: { provider: "paycor" | "aod"; canSync: boolean }) {
   return (
@@ -10,6 +12,18 @@ export function ConnectionButtons({ provider, canSync }: { provider: "paycor" | 
       <ActionButton action={testConnectionAction} label="Test connection" pendingLabel="Testing…" variant="outline" hidden={{ provider }} />
       {canSync && <ActionButton action={syncNowAction} label="Sync now" pendingLabel="Syncing…" hidden={{ provider }} />}
     </div>
+  );
+}
+
+export function CheckCensusButton() {
+  return <ActionButton action={checkCensusAction} label="Check mailbox now" pendingLabel="Checking…" variant="outline" />;
+}
+
+export function PasteCensusDialog() {
+  return (
+    <FormDialog title="Paste the census email" description="Open the daily census email, select everything in it (Ctrl+A), copy (Ctrl+C), and paste here. Only the building totals are kept." action={pasteCensusAction} submitLabel="Save census" trigger={<Button variant="outline" size="sm">Paste census</Button>}>
+      <textarea name="content" required rows={10} className="w-full rounded-xl border border-line-strong bg-surface p-3 font-mono text-[12px] focus:border-accent focus:outline-none" placeholder="CENSUS REPORT FOR DATE: …" />
+    </FormDialog>
   );
 }
 
