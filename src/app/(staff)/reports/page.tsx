@@ -7,6 +7,17 @@ import { can } from "@/server/rbac/access";
 import { laborReport, type PeriodPreset } from "@/server/reports";
 import { ExportMenu, ReportFilters } from "./filters";
 import { HoursChart } from "./hours-chart";
+import { AttendanceViews } from "./attendance-views";
+import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
+
+const VIEWS = [
+  { key: "hours", label: "Hours & PPD" },
+  { key: "calloffs", label: "Call-offs" },
+  { key: "attendance", label: "Attendance" },
+  { key: "jobs", label: "By job type" },
+  { key: "cost", label: "Labor cost" },
+] as const;
+type ViewKey = (typeof VIEWS)[number]["key"];
 
 export const metadata = { title: "Reports" };
 export const dynamic = "force-dynamic";
@@ -15,13 +26,17 @@ const n = (v: number | null | undefined, d = 0) => (v === null || v === undefine
 const p = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`);
 const dur = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${n(h, 1)} h` : `${n(h / 24, 1)} days`);
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ preset?: string; from?: string; to?: string; facilityId?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ preset?: string; from?: string; to?: string; facilityId?: string; view?: string }> }) {
   const actor = await requirePermission("reports.view");
   const sp = await searchParams;
-  const preset = (["this_week", "last_week", "last_4_weeks", "last_3_months", "custom"].includes(sp.preset ?? "") ? sp.preset : "last_week") as PeriodPreset;
+  const preset = (["this_week", "last_week", "last_4_weeks", "last_3_months", "custom"].includes(sp.preset ?? "") ? sp.preset : "this_week") as PeriodPreset;
+  const view = (VIEWS.some((v) => v.key === sp.view) ? sp.view : "hours") as ViewKey;
   let r;
+  let a: AttendanceReport | null = null;
   try {
-    r = await laborReport(await getDb(), actor, { preset, from: sp.from, to: sp.to, facilityId: sp.facilityId || undefined });
+    const filter = { preset, from: sp.from, to: sp.to, facilityId: sp.facilityId || undefined };
+    r = await laborReport(await getDb(), actor, filter);
+    if (view !== "hours") a = await attendanceReport(await getDb(), actor, filter);
   } catch (e) {
     return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(e as Error).message} />;
   }
@@ -32,8 +47,18 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={q} /> : undefined} />
-      <ReportFilters preset={r.period.preset} from={r.period.from} to={r.period.to} facilityId={sp.facilityId ?? ""} facilities={r.scope.facilities} />
+      <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={q} showCost={can(actor, "pay.view")} /> : undefined} />
+      <ReportFilters preset={r.period.preset} from={r.period.from} to={r.period.to} facilityId={sp.facilityId ?? ""} facilities={r.scope.facilities} view={view} />
+      <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-line" aria-label="Report">
+        {VIEWS.filter((v) => v.key !== "cost" || can(actor, "pay.view")).map((v) => (
+          <a key={v.key} href={`/reports?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(q)), view: v.key })}`} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
+            {v.label}
+          </a>
+        ))}
+      </nav>
+
+      {view === "hours" && (
+        <>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         <Stat label="Fill rate" value={p(t.fillRate)} hint={`${n(t.filledSlots)} of ${n(t.requiredSlots)} openings`} />
@@ -175,6 +200,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <p className="text-[12px] leading-relaxed text-faint">
         How these are measured: budget hours come from each facility's staffing budget for every day in the period; scheduled hours count people assigned to shifts; clocked hours come from timekeeping. Fill rate is filled openings ÷ required openings. Time to fill runs from when an open shift was published to when a pick-up was approved. Every export is recorded in the audit log.
       </p>
+        </>
+      )}
+      {view !== "hours" && a && <AttendanceViews view={view} a={a} />}
     </div>
   );
 }

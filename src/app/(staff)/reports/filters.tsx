@@ -15,11 +15,12 @@ const PRESETS = [
   { k: "custom", l: "Custom" },
 ];
 
-export function ReportFilters({ preset, from, to, facilityId, facilities }: { preset: string; from: string; to: string; facilityId: string; facilities: { id: string; name: string }[] }) {
+export function ReportFilters({ preset, from, to, facilityId, facilities, view = "hours" }: { preset: string; from: string; to: string; facilityId: string; facilities: { id: string; name: string }[]; view?: string }) {
   const router = useRouter();
   const [custom, setCustom] = useState({ from, to });
   const go = (p: Record<string, string>) => {
-    const q = new URLSearchParams({ preset, facilityId, ...p });
+    const q = new URLSearchParams({ preset, facilityId, view, ...p });
+    if (q.get("view") === "hours") q.delete("view");
     if (q.get("preset") !== "custom") {
       q.delete("from");
       q.delete("to");
@@ -60,7 +61,7 @@ export function ReportFilters({ preset, from, to, facilityId, facilities }: { pr
   );
 }
 
-export function ExportMenu({ query }: { query: string }) {
+export function ExportMenu({ query, showCost = false }: { query: string; showCost?: boolean }) {
   const [open, setOpen] = useState(false);
   const csv = [
     { k: "summary", l: "Summary by facility" },
@@ -68,6 +69,12 @@ export function ExportMenu({ query }: { query: string }) {
     { k: "overtime", l: "Overtime" },
     { k: "open_shifts", l: "Open shifts" },
     { k: "callouts", l: "Callouts" },
+    { k: "not_scheduled", l: "Clocked, not scheduled" },
+    { k: "no_punch", l: "Scheduled, no punch" },
+    { k: "late_early", l: "Late and left early" },
+    { k: "missed_punches", l: "Missed punches" },
+    { k: "hours_by_job", l: "Hours by job type" },
+    ...(showCost ? [{ k: "labor_cost", l: "Labor cost" }] : []),
   ];
   return (
     <div className="relative flex items-center gap-2">

@@ -6,6 +6,7 @@
  * Spreadsheet safety: text cells that start with = + - @ are prefixed with an
  * apostrophe so a spreadsheet never treats them as formulas.
  */
+import type { AttendanceReport } from "./report-attendance";
 import type { Db } from "@/db";
 import { audit, type AuditContext } from "./audit";
 import { AppError, ForbiddenError } from "./errors";
@@ -20,7 +21,7 @@ export interface Sheet {
   rows: Cell[][];
 }
 
-export const SHEET_KEYS = ["summary", "coverage", "overtime", "open_shifts", "callouts"] as const;
+export const SHEET_KEYS = ["summary", "coverage", "overtime", "open_shifts", "callouts", "not_scheduled", "no_punch", "late_early", "missed_punches", "hours_by_job", "labor_cost"] as const;
 export type SheetKey = (typeof SHEET_KEYS)[number];
 
 const local = (d: Date | null | undefined, tz: string) => {
@@ -128,6 +129,11 @@ export function aboutRows(r: LaborReport, actor: Actor): Cell[][] {
     ["Clocked hours", "Hours punched in timekeeping (Attendance on Demand). Approved = marked approved there."],
     ["Hours per patient day", "Clocked hours on days with a census, divided by residents in house (ending census) summed over those days. Nursing = CNA and Nurse (RN, LPN) hours; Total = every job. Census comes from the daily corporate census email."],
     ["Fill rate", "Filled openings divided by required openings."],
+    ["Clocked, not scheduled", "CNA and Nurse punches with no matching shift for that person at that building (people matched to an employee record only)."],
+    ["Scheduled, no punch", "Shifts that ended with no punch from the scheduled person and no call-off recorded."],
+    ["Late / left early", "First punch more than 7 minutes after the scheduled start / last punch more than 7 minutes before the scheduled end."],
+    ["Missed punches", "Clocked in with no clock-out after 16 hours."],
+    ["Labor cost (estimate)", "Clocked hours x base hourly rate from Paycor, plus half-time for weekly hours over the overtime threshold. Only for corporate administrators. Payroll remains the official record."],
     ["Overtime (estimate)", `Per person per workweek across ALL facilities: hours over ${r.overtimeThreshold ?? "the overtime threshold"} (clocked hours for past days, scheduled for later), split across facilities by where they worked. ${r.rulesConfirmed ? "" : "The overtime rule is still an example value until confirmed in Settings → Rules. "}Payroll (Paycor) remains the official source.`],
     ["Median hours to fill", "From when an open shift was published to when a pick-up was approved."],
     ["Median minutes to cover", "From when a callout was recorded to when someone picked up the shift."],
@@ -168,6 +174,26 @@ export async function toXlsx(sheets: Sheet[], about: Cell[][]): Promise<Buffer> 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+/** Attendance sheets (and labor cost when the report includes it, i.e. pay.view). */
+export function attendanceSheets(a: AttendanceReport): Sheet[] {
+  const t = (iso: string | null) => local(iso ? new Date(iso) : null, a.timeZone);
+  const sheets: Sheet[] = [
+    { key: "not_scheduled", name: "Clocked, not scheduled", columns: [{ header: "In", width: 18 }, { header: "Out", width: 18 }, { header: "Facility" }, { header: "Employee", width: 26 }, { header: "Job" }, { header: "Hours", numFmt: "0.0" }], rows: a.unscheduled.rows.map((u) => [t(u.punchIn), t(u.punchOut), u.facility, u.employee, u.job, u.hours]) },
+    { key: "no_punch", name: "Scheduled, no punch", columns: [{ header: "Shift start", width: 18 }, { header: "Shift end", width: 18 }, { header: "Facility" }, { header: "Employee", width: 26 }, { header: "Job" }], rows: a.noShows.rows.map((s) => [t(s.startsAt), t(s.endsAt), s.facility, s.employee, s.job]) },
+    { key: "late_early", name: "Late and left early", columns: [{ header: "Type" }, { header: "Scheduled", width: 18 }, { header: "Punch", width: 18 }, { header: "Facility" }, { header: "Employee", width: 26 }, { header: "Job" }, { header: "Minutes" }], rows: [...a.late.rows.map((s) => ["Late", t(s.startsAt), t(s.punchIn), s.facility, s.employee, s.job, s.minutes] as Cell[]), ...a.leftEarly.rows.map((s) => ["Left early", t(s.endsAt), t(s.punchOut), s.facility, s.employee, s.job, s.minutes] as Cell[])] },
+    { key: "missed_punches", name: "Missed punches", columns: [{ header: "Clocked in", width: 18 }, { header: "Facility" }, { header: "Employee", width: 26 }, { header: "Job" }], rows: a.missedPunches.rows.map((m) => [t(m.punchIn), m.facility, m.employee, m.job]) },
+    { key: "hours_by_job", name: "Hours by job type", columns: [{ header: "Job", width: 26 }, { header: "Nursing" }, ...a.facilityCodes.map((c) => ({ header: c, numFmt: "0.0" })), { header: "Total", numFmt: "0.0" }], rows: a.hoursByJob.map((j) => [j.job, j.nursing ? "Yes" : "", ...a.facilityCodes.map((c) => j.byFacility[c] ?? null), j.total]) },
+  ];
+  if (a.laborCost)
+    sheets.push({
+      key: "labor_cost",
+      name: "Labor cost (estimate)",
+      columns: [{ header: "Facility" }, { header: "Hours", numFmt: "0.0" }, { header: "Hours with a pay rate", numFmt: "0.0" }, { header: "Regular $", numFmt: "$#,##0.00" }, { header: "Overtime premium $", numFmt: "$#,##0.00" }, { header: "Total $", numFmt: "$#,##0.00" }],
+      rows: [...a.laborCost.facilities.map((f) => [f.facility, f.hours, f.ratedHours, f.regular, f.overtimePremium, f.total] as Cell[]), ["All", a.laborCost.totals.hours, a.laborCost.totals.ratedHours, a.laborCost.totals.regular, a.laborCost.totals.overtimePremium, a.laborCost.totals.total]],
+    });
+  return sheets;
+}
+
 export async function exportReport(db: Db, actor: Actor, ctx: AuditContext, input: { filter: ReportFilter; format: "xlsx" | "csv"; sheet?: SheetKey }) {
   const scope = facilityScope(actor, "reports.export");
   if (scope !== "all" && !scope.length) throw new ForbiddenError();
@@ -175,7 +201,8 @@ export async function exportReport(db: Db, actor: Actor, ctx: AuditContext, inpu
   // Without org-wide export rights, an "all facilities" export is limited to the facilities you can export.
   const report = await laborReport(db, actor, input.filter);
   if (scope !== "all" && report.facilities.some((f) => !scope.includes(f.id))) throw new ForbiddenError("You can export reports only for your own facilities. Choose one facility.");
-  const sheets = buildSheets(report);
+  const { attendanceReport } = await import("./report-attendance");
+  const sheets = [...buildSheets(report), ...attendanceSheets(await attendanceReport(db, actor, input.filter, new Date(), { maxRows: 100_000 }))];
   const stamp = `${report.period.from}_to_${report.period.to}`;
   const where = report.scope.selected ? (report.facilities[0]?.code ?? "facility") : "all-facilities";
   let out: { filename: string; contentType: string; body: Buffer | string };

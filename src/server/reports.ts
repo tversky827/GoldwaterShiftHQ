@@ -105,7 +105,7 @@ export function resolvePeriod(f: ReportFilter, timeZone: string, weekStartDay: n
   return { from, to, preset, label: `${fmtDate(from)} – ${fmtDate(to)}`, days: dates(from, to).length };
 }
 
-async function context(db: Db, actor: Actor, f: ReportFilter, now = new Date()) {
+export async function context(db: Db, actor: Actor, f: ReportFilter, now = new Date()) {
   const scope = facilityScope(actor, "reports.view");
   if (scope !== "all" && !scope.length) throw new ForbiddenError();
   const [org] = await db.select().from(organizations).where(eq(organizations.id, actor.organizationId));
@@ -414,7 +414,7 @@ export async function weekAtAGlance(db: Db, actor: Actor, now = new Date()) {
 }
 
 /** Job types counted as nursing for HPPD: those scheduled at these facilities (staffing numbers > 0) plus any that also fill them. */
-async function nursingJobTypes(db: Db, organizationId: string, facilityIds: string[]) {
+export async function nursingJobTypes(db: Db, organizationId: string, facilityIds: string[]) {
   const budgeted = await db
     .selectDistinct({ id: staffingBudgetRequirements.positionId })
     .from(staffingBudgetRequirements)
