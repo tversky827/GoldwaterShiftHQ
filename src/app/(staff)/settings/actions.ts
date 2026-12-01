@@ -6,15 +6,34 @@ import { runAction } from "@/server/context";
 import { createPosition, positionInput, renamePosition, setPositionAlsoFills } from "@/server/facilities";
 import { importAodStructure, saveMapping, syncNow, testConnection, type Provider } from "@/server/integrations";
 import { appBaseUrl } from "@/server/integrations/config";
-import { grantRole, inviteUser, inviteUserInput, resendInvitation, revokeRole, setRolePermissions, setUserDisabled } from "@/server/users";
+import { emailInvitation, grantRole, inviteUser, inviteUserInput, resendInvitation, revokeRole, setRolePermissions, setUserDisabled } from "@/server/users";
 import { parseForm } from "@/server/validation";
+
+/** Tells the admin whether the invitation was emailed; the link is always shown as a fallback. */
+function inviteMessage(lead: string, mail: { sent: boolean; error?: string; email?: string }) {
+  if (mail.sent) return `${lead} Invitation emailed to ${mail.email}. You can also share this one-time link:`;
+  if (mail.error && mail.error !== "Email isn't set up yet.") return `${lead} The invitation email couldn't be sent (${mail.error}). Share this one-time link instead:`;
+  return `${lead} Share this one-time link so they can set a password:`;
+}
+
+export async function sendTestEmailAction(_: FormState): Promise<FormState> {
+  return runAction(async ({ actor }) => {
+    const { sendEmailNow } = await import("@/server/notifications");
+    const r = await sendEmailNow(
+      { userId: actor.userId, email: actor.email, displayName: actor.displayName },
+      { title: "Test email from Shift HQ", body: "If you can read this, Shift HQ can send email. Invitations and shift alerts will look like this.", link: `${appBaseUrl()}/settings/integrations`, ctaLabel: "Open Shift HQ", footer: "You received this because you clicked “Send me a test email” in Shift HQ." },
+    );
+    return r.sent ? { ok: true, message: `Test email sent to ${actor.email}. Check your inbox (and the junk folder the first time).` } : { ok: false, error: r.error ?? "The email couldn't be sent." };
+  });
+}
 
 export async function inviteUserAction(_: FormState, fd: FormData): Promise<FormState> {
   const parsed = parseForm(inviteUserInput, fd);
   if (!parsed.ok) return parsed;
   const res = await runAction(async ({ db, actor, audit }) => {
-    const { token } = await inviteUser(db, actor, audit, parsed.data);
-    return { ok: true, message: "User created. Share this one-time link so they can set a password:", data: { link: `${appBaseUrl()}/invite/${token}` } };
+    const { userId, token } = await inviteUser(db, actor, audit, parsed.data);
+    const mail = await emailInvitation(db, actor, audit, userId, token);
+    return { ok: true, message: inviteMessage("User created.", mail), data: { link: `${appBaseUrl()}/invite/${token}` } };
   });
   revalidatePath("/settings/users");
   return res;
@@ -22,8 +41,10 @@ export async function inviteUserAction(_: FormState, fd: FormData): Promise<Form
 
 export async function resendInviteAction(_: FormState, fd: FormData): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
-    const token = await resendInvitation(db, actor, audit, String(fd.get("userId")));
-    return { ok: true, message: "New invitation link (the old one no longer works):", data: { link: `${appBaseUrl()}/invite/${token}` } };
+    const userId = String(fd.get("userId"));
+    const token = await resendInvitation(db, actor, audit, userId);
+    const mail = await emailInvitation(db, actor, audit, userId, token);
+    return { ok: true, message: inviteMessage("New invitation created (the old link no longer works).", mail), data: { link: `${appBaseUrl()}/invite/${token}` } };
   });
   return res;
 }

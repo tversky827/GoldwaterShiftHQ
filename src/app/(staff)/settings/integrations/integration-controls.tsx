@@ -2,7 +2,7 @@
 
 import { ActionButton, ActionForm } from "@/components/ui/action-form";
 import { SelectField, TextField } from "@/components/ui/fields";
-import { checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { sendTestEmailAction, checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
 import { FormDialog } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 
@@ -17,6 +17,10 @@ export function ConnectionButtons({ provider, canSync }: { provider: "paycor" | 
 
 export function CheckCensusButton() {
   return <ActionButton action={checkCensusAction} label="Check mailbox now" pendingLabel="Checking…" variant="outline" />;
+}
+
+export function SendTestEmailButton() {
+  return <ActionButton action={sendTestEmailAction} label="Send me a test email" pendingLabel="Sending…" variant="outline" />;
 }
 
 export function PasteCensusDialog() {

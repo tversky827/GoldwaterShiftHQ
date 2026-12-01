@@ -192,3 +192,26 @@ export async function setRolePermissions(db: Db, actor: Actor, ctx: AuditContext
     await audit(tx, ctx, { action: "role.permissions_updated", entityType: "role", entityId: roleId, before, after: [...valid].sort() });
   });
 }
+
+/**
+ * Emails a one-time invitation link (when an email service is configured). The link is
+ * also shown on screen, so a failed or switched-off email never blocks an invitation.
+ */
+export async function emailInvitation(db: Db, actor: Actor, ctx: AuditContext, userId: string, token: string): Promise<{ sent: boolean; error?: string; email?: string }> {
+  const [u] = await db.select({ id: users.id, email: users.email, displayName: users.displayName, employeeId: users.employeeId }).from(users).where(and(eq(users.id, userId), eq(users.organizationId, actor.organizationId)));
+  if (!u) return { sent: false, error: "User not found." };
+  const { sendEmailNow } = await import("./notifications");
+  const { appBaseUrl } = await import("./integrations/config");
+  const r = await sendEmailNow(
+    { userId: u.id, email: u.email, displayName: u.displayName },
+    {
+      title: "You're invited to Shift HQ",
+      body: `${actor.displayName} invited you to Shift HQ${u.employeeId ? ", where you can see your schedule and pick up open shifts" : ", the scheduling app for your facilities"}.\n\nUse the button below to create your password. The link works once and expires in 7 days.`,
+      link: `${appBaseUrl()}/invite/${token}`,
+      ctaLabel: "Create my password",
+      footer: "If you weren't expecting this, you can ignore this email.",
+    },
+  );
+  if (r.sent) await audit(db, ctx, { action: "user.invitation_emailed", entityType: "user", entityId: u.id });
+  return { ...r, email: u.email };
+}

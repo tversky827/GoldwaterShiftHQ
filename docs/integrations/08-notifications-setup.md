@@ -1,6 +1,6 @@
 # Guide 08: Email and text-message notifications
 
-ShiftHQ always shows notifications **inside the app**. You can also turn on **email**, **text messages**, or **both**. Each is optional, and you can add one now and the other later.
+Shift HQ always shows notifications **inside the app**. You can also turn on **email**, **text messages**, or **both**. Each is optional, and you can add one now and the other later.
 
 | | What it's used for | What you need |
 |---|---|---|
@@ -13,24 +13,45 @@ Each person chooses for themselves in **Profile → Notifications** (employees) 
 
 ---
 
-## Email, option A: your Microsoft 365 mailbox
+## Email, option A (recommended): Microsoft 365
 
-Good if Goldwater uses Microsoft 365 for email. The messages come from a real Goldwater address (for example `shifts@goldwatercare.com`).
+Emails come from a real Goldwater address (e.g. `shifts@goldwatercare.com`), in the Shift HQ design, and invitations are emailed automatically.
 
-1. Ask your IT person to create (or pick) a mailbox for this, such as `shifts@goldwatercare.com`, and to **allow "Authenticated SMTP"** for that one mailbox. Microsoft turns this off by default; IT can switch it on per mailbox in the Microsoft 365 admin center (Users → the mailbox → Mail → Manage email apps → **Authenticated SMTP**).
-2. Ask IT for the mailbox password (or an "app password" if they use multi-factor sign-in).
-3. Put these in secure settings:
+Shift HQ sends through **Microsoft Graph** with its own app registration, the same pattern as the census mailbox ([Guide 10](10-census-mailbox.md)). It never needs a mailbox password, and it keeps working now that Microsoft has switched off password-based SMTP sign-in for Exchange Online.
 
-   | Setting | Value |
-   |---|---|
-   | `NOTIFY_EMAIL_PROVIDER` | `smtp` |
-   | `SMTP_HOST` | `smtp.office365.com` |
-   | `SMTP_PORT` | `587` |
-   | `SMTP_USER` | the mailbox address |
-   | `SMTP_PASSWORD` | the password (secret) |
-   | `NOTIFY_EMAIL_FROM` | the same mailbox address |
+**IT does this (about 15 minutes):**
 
-**Tell Claude:** "Email settings saved" (no passwords), or what IT said.
+1. **A shared mailbox to send from** (free, no license): Microsoft 365 admin center → Teams & groups → Shared mailboxes → Add: name `Shift HQ`, address `shifts@goldwatercare.com`. Replies from staff land there, so give someone access to read it.
+2. **App registration** at entra.microsoft.com → App registrations → New registration: `Shift HQ email sender`, single tenant, no redirect URI.
+   - Copy the **Application (client) ID** and the **Directory (tenant) ID**. These aren't secret.
+   - **Certificates & secrets → New client secret**, 24 months. Type the Value straight into the hosting settings. Never email it or paste it into chat.
+   - **API permissions → Microsoft Graph → Application permissions → `Mail.Send` → Grant admin consent.**
+3. **Limit it to that one mailbox** (Exchange Online PowerShell):
+
+   ```powershell
+   New-ApplicationAccessPolicy -AppId <client ID> -PolicyScopeGroupId shifts@goldwatercare.com -AccessRight RestrictAccess -Description "Shift HQ: send as shifts@ only"
+   Test-ApplicationAccessPolicy -AppId <client ID> -Identity shifts@goldwatercare.com   # Granted
+   ```
+
+   (IT can instead add `Mail.Send` to the census app and cover both mailboxes with one mail-enabled security group in the policy. Shift HQ accepts either.)
+
+**Then in the hosting settings:**
+
+| Setting | Value |
+|---|---|
+| `NOTIFY_EMAIL_PROVIDER` | `microsoft365` |
+| `NOTIFY_EMAIL_FROM` | `shifts@goldwatercare.com` |
+| `EMAIL_GRAPH_TENANT_ID` | Directory (tenant) ID |
+| `EMAIL_GRAPH_CLIENT_ID` | Application (client) ID |
+| `EMAIL_GRAPH_CLIENT_SECRET` | the secret (**secret**) |
+
+(If the three `EMAIL_GRAPH_*` settings are left empty, Shift HQ uses the census app's `CENSUS_GRAPH_*` ones.)
+
+**Check:** Settings → Integrations → **Email** shows "On". Click **Send me a test email**.
+
+## Email, option A2: any SMTP mailbox
+
+For a mail server that still accepts a username and password: `NOTIFY_EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD` (secret), `NOTIFY_EMAIL_FROM`.
 
 ## Email, option B: SendGrid
 
@@ -43,7 +64,7 @@ Good if IT would rather not open SMTP on a mailbox, or you expect a lot of email
 ## Text messages: Twilio
 
 1. Sign up at twilio.com and buy a phone number with SMS (or create a **Messaging Service**).
-2. **US business texting must be registered** ("A2P 10DLC" registration, done inside Twilio's console under Messaging → Regulatory Compliance). It asks for your company details and a sample message; approval usually takes a few days to a couple of weeks. Texts may be blocked by carriers until it's approved. For the sample message you can use: *"ShiftHQ: Urgent: shift needs coverage. CNA at Maple Grove, Thu 7:00 AM. Tap Pick Up to claim it. Reply STOP to opt out."* For how people opt in, describe: *"Employees enter their mobile number and tick a consent box in the ShiftHQ app's Profile → Notifications screen."*
+2. **US business texting must be registered** ("A2P 10DLC" registration, done inside Twilio's console under Messaging → Regulatory Compliance). It asks for your company details and a sample message; approval usually takes a few days to a couple of weeks. Texts may be blocked by carriers until it's approved. For the sample message you can use: *"Shift HQ: Urgent: shift needs coverage. CNA at Maple Grove, Thu 7:00 AM. Tap Pick Up to claim it. Reply STOP to opt out."* For how people opt in, describe: *"Employees enter their mobile number and tick a consent box in the Shift HQ app's Profile → Notifications screen."*
 3. From the Twilio console's home page, copy the **Account SID** and **Auth Token** into secure settings, plus the sending number:
 
    | Setting | Value |

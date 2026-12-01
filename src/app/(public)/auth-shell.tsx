@@ -15,7 +15,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: ReactN
           <BrandLogo tone="dark" width={168} />
         </div>
         <div className="relative mt-8 hidden max-w-sm lg:block">
-          <p className="text-[12px] font-bold uppercase tracking-[0.16em] text-periwinkle">Goldwater Care</p>
+          <p className="text-[12px] font-bold uppercase tracking-[0.16em] text-periwinkle">Workforce scheduling</p>
           <p className="mt-3 text-[36px] font-extrabold leading-[1.1] tracking-[-0.02em]">
             Every shift <span className="text-coral">covered.</span>
             <br />

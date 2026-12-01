@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
+import { emailStatus } from "@/server/notifications";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Input, Stat, Table, Td, Th, type Tone } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { departments, positions } from "@/db/schema";
@@ -12,7 +13,7 @@ import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
 import { hasOrgWide } from "@/server/rbac/access";
-import { CheckCensusButton, ConnectionButtons, ImportStructureButton, MapValueForm, PasteCensusDialog } from "./integration-controls";
+import { CheckCensusButton, ConnectionButtons, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton } from "./integration-controls";
 import { censusMailConfig, censusMailConfigured, latestCensus } from "@/server/census";
 
 export const metadata = { title: "Integrations" };
@@ -157,6 +158,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             );
           })}
           <CensusCard db={db} actor={actor} manage={manage} />
+          <EmailCard />
           <p className="text-[13px] text-faint lg:col-span-2">
             Setup guides for both systems are in <code>docs/integrations</code>. The platform only reads from Paycor and Attendance on Demand; it never writes payroll, employee or timecard changes back.
           </p>
@@ -309,6 +311,37 @@ function ReconciliationTab({ issues }: { issues: Awaited<ReturnType<typeof recon
           </ul>
         )}
       </div>
+    </Card>
+  );
+}
+
+const EMAIL_PROVIDER_NAMES: Record<string, string> = { microsoft365: "Microsoft 365", smtp: "an SMTP mailbox", sendgrid: "SendGrid", log: "the server log (testing only)" };
+
+function EmailCard() {
+  const st = emailStatus();
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Email"
+        description="Invitations and notifications by email, in the Shift HQ design. Everyone can turn categories off in their own notification settings."
+        action={
+          <Badge tone={st.on ? "positive" : "neutral"} className="text-[13px]">
+            {st.on ? "On" : "Not set up"}
+          </Badge>
+        }
+      />
+      <CardBody className="space-y-4">
+        <p className="text-[14px] text-ink-2">
+          {st.on ? (
+            <>
+              Sending from <b>{st.from ?? "the configured address"}</b> through {EMAIL_PROVIDER_NAMES[st.provider ?? ""] ?? st.provider}. New invitations are emailed automatically.
+            </>
+          ) : (
+            <>Email isn’t switched on yet (see docs/integrations/08-notifications-setup.md). Until then, invitation links are shown on screen for you to share.</>
+          )}
+        </p>
+        {st.on && <SendTestEmailButton />}
+      </CardBody>
     </Card>
   );
 }

@@ -44,6 +44,29 @@ function configuredProvider(channel: ExternalChannel): NotificationProvider | un
   return fromEnv;
 }
 
+/** Which email service is switched on, and the sender address (for the settings screen). */
+export function emailStatus(): { on: boolean; provider?: string; from?: string } {
+  const p = configuredProvider("email");
+  return p ? { on: true, provider: p.name, from: process.env.NOTIFY_EMAIL_FROM?.trim() } : { on: false };
+}
+
+/**
+ * Sends one email immediately (invitations, test messages), outside the notification queue.
+ * Returns whether it was sent; never throws, and never logs the address or content.
+ */
+export async function sendEmailNow(to: { userId: string; email: string; displayName: string }, msg: { title: string; body: string; link: string; ctaLabel?: string; footer?: string }): Promise<{ sent: boolean; error?: string }> {
+  const p = configuredProvider("email");
+  if (!p) return { sent: false, error: "Email isn't set up yet." };
+  try {
+    await p.send({ ...to, mobilePhone: null }, msg);
+    return { sent: true };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "Unknown error";
+    log.warn("notification.direct_email_failed", { userId: to.userId, provider: p.name, error });
+    return { sent: false, error };
+  }
+}
+
 export function configuredChannels(): Channel[] {
   return ["in_app", ...(["email", "sms"] as const).filter((c) => configuredProvider(c))];
 }

@@ -2,8 +2,10 @@
  * Email and text-message providers. Chosen by environment variables, so the
  * owner can use either, both, or neither:
  *
- *   Email  NOTIFY_EMAIL_PROVIDER=smtp      any SMTP mailbox, e.g. Microsoft 365
- *                                          (SMTP_HOST=smtp.office365.com, SMTP_PORT=587)
+ *   Email  NOTIFY_EMAIL_PROVIDER=microsoft365  Microsoft 365 via Microsoft Graph sendMail
+ *                                          (EMAIL_GRAPH_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET; an app
+ *                                          registration with Mail.Send, limited to the sending mailbox)
+ *          NOTIFY_EMAIL_PROVIDER=smtp      any SMTP mailbox (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD)
  *          NOTIFY_EMAIL_PROVIDER=sendgrid  SendGrid (SENDGRID_API_KEY)
  *          plus NOTIFY_EMAIL_FROM          the sender address
  *   Texts  NOTIFY_SMS_PROVIDER=twilio      Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
@@ -12,6 +14,7 @@
  *
  * Secrets are read from the environment at send time and never logged.
  */
+import { renderEmail } from "./email-template";
 import { fetchWithRetry, redact } from "./integrations/http";
 import { log } from "./log";
 
@@ -28,6 +31,10 @@ export interface OutgoingMessage {
   body: string;
   /** Absolute link into the app, added to emails and texts. */
   link: string;
+  /** Button text in emails (default "Open Shift HQ"). */
+  ctaLabel?: string;
+  /** Small print in emails (default: how to change notification settings). */
+  footer?: string;
 }
 
 export interface NotificationProvider {
@@ -51,8 +58,47 @@ export function logProvider(channel: ExternalChannel): NotificationProvider {
   };
 }
 
-const emailText = (to: Recipient, m: OutgoingMessage) =>
-  `Hi ${to.displayName.split(" ")[0]},\n\n${m.body}\n\nOpen Shift HQ: ${m.link}\n\nYou can change which messages you get in Shift HQ under Profile, Notifications.`;
+/** The branded HTML email and its plain-text alternative. */
+export const emailFor = (to: Recipient, m: OutgoingMessage) => renderEmail({ firstName: to.displayName.split(" ")[0] || "there", title: m.title, body: m.body, link: m.link, ctaLabel: m.ctaLabel, footer: m.footer });
+const fromName = () => env("NOTIFY_EMAIL_FROM_NAME") ?? "Shift HQ";
+
+/** Microsoft 365: Graph `POST /users/{sender}/sendMail` with an app-only token (client credentials). */
+export function microsoft365Provider(fetchImpl: typeof fetch = fetch): NotificationProvider | undefined {
+  const tenant = env("EMAIL_GRAPH_TENANT_ID") ?? env("CENSUS_GRAPH_TENANT_ID");
+  const clientId = env("EMAIL_GRAPH_CLIENT_ID") ?? env("CENSUS_GRAPH_CLIENT_ID");
+  const secret = env("EMAIL_GRAPH_CLIENT_SECRET") ?? env("CENSUS_GRAPH_CLIENT_SECRET");
+  const from = env("NOTIFY_EMAIL_FROM");
+  if (!tenant || !clientId || !secret || !from) return undefined;
+  let token: { value: string; until: number } | undefined;
+  const getToken = async () => {
+    if (token && token.until > Date.now()) return token.value;
+    const res = await fetchImpl(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: secret, scope: "https://graph.microsoft.com/.default" }),
+    });
+    if (!res.ok) throw new Error(res.status === 400 || res.status === 401 ? "Microsoft 365 refused Shift HQ's sign-in for sending email. Check the app registration's IDs and secret." : `Microsoft 365 sign-in failed (HTTP ${res.status}).`);
+    const j = (await res.json()) as { access_token: string; expires_in?: number };
+    token = { value: j.access_token, until: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 300) * 1000 };
+    return token.value;
+  };
+  return {
+    channel: "email",
+    name: "microsoft365",
+    async send(to, m) {
+      const { html } = emailFor(to, m);
+      const res = await fetchImpl(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/sendMail`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await getToken()}`, "content-type": "application/json" },
+        body: JSON.stringify({ message: { subject: m.title, body: { contentType: "HTML", content: html }, toRecipients: [{ emailAddress: { address: to.email, name: to.displayName } }] }, saveToSentItems: false }),
+      });
+      if (res.status === 401) token = undefined;
+      if (res.status === 403) throw new Error(`Microsoft 365 says Shift HQ isn't allowed to send as ${from}. The app registration needs the Mail.Send application permission (with admin consent), and the access policy must include that mailbox.`);
+      if (res.status === 404) throw new Error(`Microsoft 365 couldn't find the mailbox ${from}. Check NOTIFY_EMAIL_FROM.`);
+      if (!res.ok) throw new Error(`Microsoft 365 returned HTTP ${res.status}: ${redact(await res.text().catch(() => ""))}`);
+    },
+  };
+}
 
 export function smtpProvider(): NotificationProvider | undefined {
   const host = env("SMTP_HOST");
@@ -72,7 +118,8 @@ export function smtpProvider(): NotificationProvider | undefined {
           auth: env("SMTP_USER") ? { user: env("SMTP_USER")!, pass: env("SMTP_PASSWORD") ?? "" } : undefined,
         }),
       );
-      await (await transport).sendMail({ from, to: to.email, subject: m.title, text: emailText(to, m) });
+      const { html, text } = emailFor(to, m);
+      await (await transport).sendMail({ from: { name: fromName(), address: from }, to: to.email, subject: m.title, text, html });
     },
   };
 }
@@ -91,7 +138,7 @@ export function sendgridProvider(fetchImpl: typeof fetch = fetch): NotificationP
         {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: env("NOTIFY_EMAIL_FROM_NAME") ?? "Shift HQ" }, subject: m.title, content: [{ type: "text/plain", value: emailText(to, m) }] }),
+          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: fromName() }, subject: m.title, content: [{ type: "text/plain", value: emailFor(to, m).text }, { type: "text/html", value: emailFor(to, m).html }] }),
         },
         { retries: 2, retryServerErrors: false, fetchImpl },
       );
@@ -136,6 +183,7 @@ export function providerFromEnv(channel: ExternalChannel): NotificationProvider 
   const kind = env(`NOTIFY_${channel.toUpperCase()}_PROVIDER`);
   if (!kind) return undefined;
   if (kind === "log") return process.env.APP_ENV === "production" ? undefined : logProvider(channel);
+  if (channel === "email" && kind === "microsoft365") return microsoft365Provider();
   if (channel === "email" && kind === "smtp") return smtpProvider();
   if (channel === "email" && kind === "sendgrid") return sendgridProvider();
   if (channel === "sms" && kind === "twilio") return twilioProvider();
