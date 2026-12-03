@@ -33,6 +33,8 @@ Shift HQ sends through **Microsoft Graph** with its own app registration, the sa
    Test-ApplicationAccessPolicy -AppId <client ID> -Identity shifts@goldwatercare.com   # Granted
    ```
 
+   **Simplest option (Goldwater's choice is open):** send from the census mailbox `shifthq-census@goldwatercare.com` and reuse the census app registration. IT only adds the `Mail.Send` application permission (plus admin consent) to that app, because its access policy already covers that mailbox. Then leave the `EMAIL_GRAPH_*` settings empty and set `NOTIFY_EMAIL_FROM=shifthq-census@goldwatercare.com`. Ask IT to set that mailbox's display name to **Shift HQ**, because that's the name people see in their inbox. Census pickup ignores replies, since it only reads mail from the census sender.
+
    (IT can instead add `Mail.Send` to the census app and cover both mailboxes with one mail-enabled security group in the policy. Shift HQ accepts either.)
 
 **Then in the hosting settings:**
