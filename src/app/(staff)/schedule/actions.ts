@@ -5,7 +5,7 @@ import { runAction } from "@/server/context";
 import { addDaysStr } from "@/lib/tz";
 import { assignEmployee, decideApproval, unassign } from "@/server/scheduling/assignments";
 import { decideExtraShift, requestExtraShift } from "@/server/scheduling/extra-shifts";
-import { addManualShift, adjustRequired, copyWeek, ensureWeek, publishWeek } from "@/server/scheduling/schedules";
+import { addManualShift, adjustRequired, copyWeek, ensureMonth, ensureWeek, publishMonth, publishWeek } from "@/server/scheduling/schedules";
 
 export interface BoardResult {
   ok: boolean;
@@ -126,6 +126,25 @@ export async function decideExtraShiftAction(requestId: string, approve: boolean
   const r = await runAction(async ({ db, actor, audit }) => {
     await decideExtraShift(db, actor, audit, requestId, approve, reason);
     return { ok: true, message: approve ? "Approved. The shift is on the schedule." : "Request declined." };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function generateMonthAction(facilityId: string, month: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    const { created, weeks } = await ensureMonth(db, actor, audit, facilityId, month);
+    return { ok: true, message: created ? `Created ${created} budgeted shifts across ${weeks} weeks.` : "This month is up to date with the budget." };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function publishMonthAction(facilityId: string, month: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    const res = await publishMonth(db, actor, audit, facilityId, month);
+    const who = `${res.notified} employee${res.notified === 1 ? "" : "s"} notified`;
+    return { ok: true, message: `Published ${res.weeks} week${res.weeks === 1 ? "" : "s"}; ${who}${res.missing ? `. ${res.missing} week${res.missing === 1 ? " hasn't" : "s haven't"} been created yet` : ""}.` };
   });
   revalidatePath("/schedule");
   return done(r);

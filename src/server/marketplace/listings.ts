@@ -37,7 +37,7 @@ export interface PublishResult {
 }
 
 export async function publishOpenShifts(db: Db, actor: Actor, ctx: AuditContext, input: PublishInput, now = new Date()): Promise<PublishResult> {
-  const ids = [...new Set(input.shiftIds)].slice(0, 300);
+  const ids = [...new Set(input.shiftIds)].slice(0, 1000);
   if (!ids.length) throw new AppError("Choose at least one shift to publish.");
   const incentive = input.incentiveText?.trim().slice(0, 140) || null;
   const rows = await db

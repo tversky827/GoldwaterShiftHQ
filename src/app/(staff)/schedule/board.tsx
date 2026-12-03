@@ -21,6 +21,7 @@ import {
   unassignAction,
   type BoardResult,
 } from "./actions";
+import { ViewSwitch } from "./view-switch";
 
 interface CellAssignment { assignmentId: string; employeeId: string; name: string; outcome: string; warnings: string[] }
 interface Cell { shiftId: string; required: number; assigned: CellAssignment[]; source: string; notes: string | null }
@@ -68,6 +69,7 @@ export function ScheduleBoard(props: {
   extraRequests: ExtraRequest[];
   permissions: { manage: boolean; publish: boolean; approve: boolean; addExtra: boolean };
   rulesConfirmed: boolean;
+  monthHref: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -88,7 +90,7 @@ export function ScheduleBoard(props: {
     });
 
   const nav = (patch: Record<string, string>) => {
-    const p = new URLSearchParams({ facilityId: props.facility.id, week: props.week, ...(props.filters.dept ? { dept: props.filters.dept } : {}), ...(props.filters.pos ? { pos: props.filters.pos } : {}), ...patch });
+    const p = new URLSearchParams({ view: "week", facilityId: props.facility.id, week: props.week, ...(props.filters.dept ? { dept: props.filters.dept } : {}), ...(props.filters.pos ? { pos: props.filters.pos } : {}), ...patch });
     for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
     router.push(`/schedule?${p}`);
   };
@@ -124,13 +126,16 @@ export function ScheduleBoard(props: {
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <Select value={props.facility.id} onChange={(e) => nav({ facilityId: e.target.value })} className="mb-2 h-9 w-auto min-w-[260px] border-transparent bg-transparent pl-0 text-[13px] font-medium text-muted hover:text-ink" aria-label="Facility">
-            {props.facilities.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </Select>
+          <div className="mb-2 flex flex-wrap items-center gap-3">
+            <Select value={props.facility.id} onChange={(e) => nav({ facilityId: e.target.value })} className="h-9 w-auto min-w-[260px] border-transparent bg-transparent pl-0 text-[13px] font-medium text-muted hover:text-ink" aria-label="Facility">
+              {props.facilities.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </Select>
+            <ViewSwitch current="week" weekHref="" monthHref={props.monthHref} />
+          </div>
           <div className="flex items-center gap-3">
             <h1 className="text-[28px] font-extrabold tracking-[-0.02em] sm:text-[32px]">{weekLabel}</h1>
             <div className="flex items-center">

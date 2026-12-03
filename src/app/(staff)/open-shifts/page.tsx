@@ -8,6 +8,8 @@ import { listFacilities } from "@/server/facilities";
 import { facilityMarketplace, hasMarketplaceAccess, unfilledShifts, upcomingAssignments } from "@/server/marketplace/listings";
 import { marketplaceConfig } from "@/server/marketplace/settings";
 import { can } from "@/server/rbac/access";
+import { monthBounds, normalizeWeek, shiftMonth } from "@/server/scheduling/schedules";
+import { addDaysStr, localDate } from "@/lib/tz";
 import { CalloutDialog, FacilityPicker, PublishDialog, ReviewClaimDialog, SwapDecisionDialog, WithdrawButton } from "./dialogs";
 
 export const metadata = { title: "Open shifts" };
@@ -44,10 +46,27 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
   const range = (a: Date, b: Date) => `${timeFmt.format(a)} – ${timeFmt.format(b)}`;
   const when = (a: Date, b?: Date) => `${dayFmt.format(a)}, ${b ? range(a, b) : timeFmt.format(a)}`;
 
-  const [market, unfilled, upcoming, cfg] = await Promise.all([facilityMarketplace(db, actor, facility.id), unfilledShifts(db, actor, facility.id, 14), upcomingAssignments(db, actor, facility.id), marketplaceConfig(db, actor.organizationId, facility.id)]);
+  // Unfilled shifts through the end of next month, so a whole week or month can be posted at once.
+  const todayLocal = localDate(new Date(), tz);
+  const thisWeek = normalizeWeek(todayLocal, tz);
+  const thisMonth = todayLocal.slice(0, 7);
+  const nextMonth = shiftMonth(thisMonth, 1);
+  const horizonEnd = monthBounds(nextMonth).last;
+  const horizonDays = Math.round((Date.parse(`${horizonEnd}T00:00:00Z`) - Date.parse(`${todayLocal}T00:00:00Z`)) / 86_400_000) + 2;
+  const monthName = (m: string) => new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${m}-01T12:00:00Z`));
+  const ranges = [
+    { key: "this-week", label: "This week", from: todayLocal, to: addDaysStr(thisWeek, 6) },
+    { key: "next-week", label: "Next week", from: addDaysStr(thisWeek, 7), to: addDaysStr(thisWeek, 13) },
+    { key: "this-month", label: `Rest of ${monthName(thisMonth)}`, from: todayLocal, to: monthBounds(thisMonth).last },
+    { key: "next-month", label: monthName(nextMonth), from: `${nextMonth}-01`, to: horizonEnd },
+  ];
+  const localDay = (d: Date) => localDate(d, tz);
+  const [market, unfilledAll, upcoming, cfg] = await Promise.all([facilityMarketplace(db, actor, facility.id), unfilledShifts(db, actor, facility.id, horizonDays), upcomingAssignments(db, actor, facility.id), marketplaceConfig(db, actor.organizationId, facility.id)]);
   const manage = can(actor, "marketplace.manage", { facilityId: facility.id });
   const live = market.listings.filter((l) => l.listing.status === "open" || l.listing.status === "scheduled");
+  const unfilled = unfilledAll.filter((u) => localDay(u.startsAt) <= horizonEnd);
   const unlisted = unfilled.filter((u) => !u.listing);
+  const soon = addDaysStr(todayLocal, 13);
   const openCallouts = market.callouts.filter((c) => c.callout.status === "open");
   const swaps = swapsEnabled() ? market.swaps : [];
   const review = market.claims.length + swaps.length;
@@ -66,7 +85,8 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
                 timezone={tz}
                 defaultExpiry={cfg.expiryHoursBefore}
                 defaultApproval={cfg.requireApproval}
-                shifts={unlisted.map((u) => ({ id: u.id, day: dayFmt.format(u.startsAt), dayKey: u.startsAt.toISOString().slice(0, 10), time: range(u.startsAt, u.endsAt), position: u.positionCode, department: u.departmentName, open: u.open }))}
+                ranges={ranges}
+                shifts={unlisted.map((u) => ({ id: u.id, day: dayFmt.format(u.startsAt), dayKey: localDay(u.startsAt), time: range(u.startsAt, u.endsAt), position: u.positionCode, department: u.departmentName, open: u.open }))}
               />
             )}
           </>
@@ -77,7 +97,7 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
         <Stat label="Listed now" value={live.length} hint={`${live.reduce((s, l) => s + Math.max(0, l.requiredCount - l.filled), 0)} openings`} />
         <Stat label="Needs your review" value={review} tone={review ? "caution" : undefined} hint={swapsEnabled() ? "Pick-ups and swaps" : "Pick-ups"} />
         <Stat label="Callouts needing coverage" value={openCallouts.length} tone={openCallouts.length ? "critical" : undefined} />
-        <Stat label="Unlisted openings" value={unlisted.reduce((s, u) => s + u.open, 0)} hint={`${facility.name} · next 14 days`} />
+        <Stat label="Unlisted openings" value={unlisted.filter((u) => localDay(u.startsAt) <= soon).reduce((s, u) => s + u.open, 0)} hint={`${facility.name} · next 14 days`} />
       </div>
 
       {review > 0 && (

@@ -33,12 +33,24 @@ export interface UnlistedShift {
   open: number;
 }
 
-export function PublishDialog({ shifts, timezone, defaultExpiry, defaultApproval }: { shifts: UnlistedShift[]; timezone: string; defaultExpiry: number; defaultApproval: boolean }) {
+export interface PublishRange { key: string; label: string; from: string; to: string }
+
+export function PublishDialog({ shifts, timezone, defaultExpiry, defaultApproval, ranges }: { shifts: UnlistedShift[]; timezone: string; defaultExpiry: number; defaultApproval: boolean; ranges: PublishRange[] }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [when, setWhen] = useState("now");
   const [position, setPosition] = useState("");
+  const [range, setRange] = useState("");
   const positions = useMemo(() => [...new Set(shifts.map((s) => s.position))].sort(), [shifts]);
-  const visible = shifts.filter((s) => !position || s.position === position);
+  const inRange = (s: UnlistedShift, key: string) => {
+    const r = ranges.find((x) => x.key === key);
+    return !r || (s.dayKey >= r.from && s.dayKey <= r.to);
+  };
+  const visible = shifts.filter((s) => (!position || s.position === position) && inRange(s, range));
+  // Choosing a week or month shows those shifts and selects them all, ready to post in one go.
+  const pickRange = (key: string) => {
+    setRange(key);
+    setSelected(key ? new Set(shifts.filter((s) => (!position || s.position === position) && inRange(s, key)).map((s) => s.id)) : new Set());
+  };
   const byDay = useMemo(() => {
     const m = new Map<string, UnlistedShift[]>();
     for (const s of visible) m.set(s.day, [...(m.get(s.day) ?? []), s]);
@@ -55,7 +67,7 @@ export function PublishDialog({ shifts, timezone, defaultExpiry, defaultApproval
   return (
     <FormDialog
       title="Publish open shifts"
-      description="Qualified employees see these in the Pick Up tab and get a notification. Each pick-up runs through the same rules as a scheduler assignment."
+      description="Qualified employees see these in the Pick Up tab. Each person gets one message listing what’s new, however many shifts you post. Every pick-up runs through the same rules as a scheduler assignment."
       action={publishAction}
       submitLabel={selected.size ? `Publish ${selected.size} shift${selected.size === 1 ? "" : "s"}` : "Publish"}
       trigger={<Button disabled={!shifts.length}>Publish open shifts</Button>}
@@ -65,11 +77,25 @@ export function PublishDialog({ shifts, timezone, defaultExpiry, defaultApproval
         <input key={id} type="hidden" name="shiftId" value={id} />
       ))}
       <div>
+        <div className="mb-3">
+          <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Post a week or a month at a time</span>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Range">
+            {[{ key: "", label: "Choose shifts" }, ...ranges].map((r) => {
+              const n = r.key ? shifts.filter((s) => (!position || s.position === position) && inRange(s, r.key)).length : null;
+              return (
+                <button key={r.key || "all"} type="button" role="radio" aria-checked={range === r.key} onClick={() => pickRange(r.key)} className={cn("rounded-full border px-3 py-1 text-[13px] font-medium transition-colors", range === r.key ? "border-accent bg-accent text-white" : "border-line text-ink-2 hover:border-accent/50 hover:text-ink")}>
+                  {r.label}
+                  {n !== null && <span className={cn("ml-1.5 tabular", range === r.key ? "text-white/80" : "text-faint")}>{n}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="mb-2 flex items-center justify-between gap-3">
-          <span className="text-[13px] font-medium text-ink-2">Unfilled shifts, next 14 days</span>
+          <span className="text-[13px] font-medium text-ink-2">{range ? `${ranges.find((r) => r.key === range)?.label}: ${selected.size} of ${visible.length} selected` : "Unfilled shifts"}</span>
           <div className="flex items-center gap-2">
             {positions.length > 1 && (
-              <Select aria-label="Position" className="h-8 w-auto py-0 text-[13px]" value={position} onChange={(e) => setPosition(e.target.value)}>
+              <Select aria-label="Position" className="h-8 w-auto py-0 text-[13px]" value={position} onChange={(e) => { setPosition(e.target.value); setRange(""); setSelected(new Set()); }}>
                 <option value="">All positions</option>
                 {positions.map((p) => (
                   <option key={p}>{p}</option>

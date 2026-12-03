@@ -220,22 +220,141 @@ export async function publishWeek(db: Db, actor: Actor, ctx: AuditContext, sched
   if (!sch) throw new NotFoundError("Schedule");
   await facilityFor(db, actor, sch.facilityId);
   assertCan(actor, "schedules.publish", { facilityId: sch.facilityId });
+  return publishSchedules(db, actor, ctx, [sch], `Your shifts for the week of ${sch.periodStart} have been published.`);
+}
+
+/** Publishes schedules and tells each scheduled employee once (not once per week). */
+async function publishSchedules(db: Db, actor: Actor, ctx: AuditContext, list: (typeof schedules.$inferSelect)[], body: string, title = "Your schedule is ready") {
+  const ids = list.map((s) => s.id);
+  if (!ids.length) return { notified: 0 };
   const assigned = await db
     .selectDistinct({ employeeId: shiftAssignments.employeeId })
     .from(shiftAssignments)
     .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-    .where(and(eq(shifts.scheduleId, scheduleId), eq(shiftAssignments.status, "assigned")));
-  const linked = assigned.length ? await db.select({ id: users.id, employeeId: users.employeeId }).from(users).where(inArray(users.employeeId, assigned.map((a) => a.employeeId))) : [];
+    .where(and(inArray(shifts.scheduleId, ids), eq(shiftAssignments.status, "assigned")));
+  const linked = assigned.length ? await db.select({ id: users.id, employeeId: users.employeeId }).from(users).where(and(eq(users.organizationId, actor.organizationId), inArray(users.employeeId, assigned.map((a) => a.employeeId)))) : [];
   await db.transaction(async (tx) => {
-    await tx.update(schedules).set({ status: "published", publishedAt: new Date(), publishedBy: actor.userId }).where(eq(schedules.id, scheduleId));
+    await tx.update(schedules).set({ status: "published", publishedAt: new Date(), publishedBy: actor.userId }).where(inArray(schedules.id, ids));
     if (linked.length) {
-      await tx.insert(notifications).values(
-        linked.map((u) => ({ organizationId: actor.organizationId, userId: u.id, employeeId: u.employeeId, category: "schedule_published", title: "Your schedule is ready", body: `Your shifts for the week of ${sch.periodStart} have been published.` })),
-      );
+      await tx.insert(notifications).values(linked.map((u) => ({ organizationId: actor.organizationId, userId: u.id, employeeId: u.employeeId, category: "schedule_published", title, body })));
     }
-    await audit(tx, ctx, { action: "schedule.published", entityType: "schedule", entityId: scheduleId, facilityId: sch.facilityId, after: { employeesNotified: linked.length } });
+    for (const sch of list) await audit(tx, ctx, { action: "schedule.published", entityType: "schedule", entityId: sch.id, facilityId: sch.facilityId, after: { employeesNotified: linked.length, batch: list.length > 1 ? list.length : undefined } });
   });
   return { notified: linked.length };
+}
+
+/* ------------------------------------------------------------- months */
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const isMonthStr = (m: string | undefined): m is string => !!m && MONTH_RE.test(m);
+
+export function normalizeMonth(month: string | undefined, timeZone: string): string {
+  return isMonthStr(month) ? month : localDate(new Date(), timeZone).slice(0, 7);
+}
+
+export function monthBounds(month: string) {
+  const [y, m] = month.split("-").map(Number);
+  const first = `${month}-01`;
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const last = `${month}-${String(days).padStart(2, "0")}`;
+  return { first, last, days };
+}
+
+export const shiftMonth = (month: string, delta: number) => {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
+export const monthLabel = (month: string) => new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
+
+/** Schedule weeks (Sunday starts) that include at least one day of the month. */
+export function monthWeeks(month: string): string[] {
+  const { first, last } = monthBounds(month);
+  const out: string[] = [];
+  for (let w = weekStartOf(first, WEEK_START_DAY); w <= last; w = addDaysStr(w, 7)) out.push(w);
+  return out;
+}
+
+/** Creates (or brings up to date with the budget) every week touching the month. */
+export async function ensureMonth(db: Db, actor: Actor, ctx: AuditContext, facilityId: string, month: string) {
+  if (!isMonthStr(month)) throw new AppError("Choose a month.");
+  let created = 0;
+  for (const w of monthWeeks(month)) created += (await ensureWeek(db, actor, ctx, facilityId, w)).created;
+  return { created, weeks: monthWeeks(month).length };
+}
+
+/** Publishes every week touching the month; each scheduled employee gets ONE "your schedule is ready" message. */
+export async function publishMonth(db: Db, actor: Actor, ctx: AuditContext, facilityId: string, month: string) {
+  if (!isMonthStr(month)) throw new AppError("Choose a month.");
+  await facilityFor(db, actor, facilityId);
+  assertCan(actor, "schedules.publish", { facilityId });
+  const list = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), inArray(schedules.periodStart, monthWeeks(month))));
+  if (!list.length) throw new AppError("There's no schedule for this month yet. Create the month first.");
+  const label = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
+  const r = await publishSchedules(db, actor, ctx, list, `Your shifts for ${label} have been published.`, `Your ${label} schedule is ready`);
+  return { ...r, weeks: list.length, missing: monthWeeks(month).length - list.length };
+}
+
+export interface MonthShift {
+  code: string;
+  name: string;
+  start: string;
+  required: number;
+  people: string[];
+}
+
+/** Month at a glance for one job type: per day, each shift with who's on it and what's open. */
+export async function monthView(db: Db, actor: Actor, facilityId: string, month: string, positionId?: string) {
+  const f = await facilityFor(db, actor, facilityId);
+  assertCan(actor, "schedules.view", { facilityId });
+  const { first, last } = monthBounds(month);
+  const weeks = monthWeeks(month);
+  const gridStart = weeks[0];
+  const gridEnd = addDaysStr(weeks[weeks.length - 1], 6);
+  const days: string[] = [];
+  for (let d = gridStart; d <= gridEnd; d = addDaysStr(d, 1)) days.push(d);
+  const scheds = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), inArray(schedules.periodStart, weeks)));
+  const templates = await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, facilityId)).orderBy(asc(shiftTemplates.sortOrder));
+  const conds = [eq(shifts.facilityId, facilityId), eq(shifts.status, "active"), gte(shifts.workDate, gridStart), lte(shifts.workDate, gridEnd)];
+  if (scheds.length) conds.push(inArray(shifts.scheduleId, scheds.map((s) => s.id)));
+  if (positionId) conds.push(eq(shifts.positionId, positionId));
+  const shiftRows = scheds.length ? await db.select().from(shifts).where(and(...conds)) : [];
+  const assigns = shiftRows.length
+    ? await db
+        .select({ shiftId: shiftAssignments.shiftId, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
+        .from(shiftAssignments)
+        .innerJoin(employees, eq(employees.id, shiftAssignments.employeeId))
+        .where(and(inArray(shiftAssignments.shiftId, shiftRows.map((s) => s.id)), eq(shiftAssignments.status, "assigned")))
+    : [];
+  const byDay = new Map<string, Map<string, MonthShift & { sort: number }>>();
+  for (const s of shiftRows) {
+    const t = templates.find((x) => x.id === s.shiftTemplateId);
+    const key = t?.id ?? "other";
+    const day = byDay.get(s.workDate) ?? new Map();
+    byDay.set(s.workDate, day);
+    const e = day.get(key) ?? { code: t?.code ?? "—", name: t?.name ?? "Shift", start: t?.startTime ?? "", required: 0, people: [], sort: t?.sortOrder ?? 99 };
+    e.required += s.requiredCount;
+    for (const a of assigns) if (a.shiftId === s.id) e.people.push(`${a.preferred ?? a.first} ${a.last.slice(0, 1)}.`);
+    day.set(key, e);
+  }
+  const cells = days.map((d) => ({
+    date: d,
+    inMonth: d >= first && d <= last,
+    shifts: [...(byDay.get(d)?.values() ?? [])].sort((a, b) => a.sort - b.sort).map(({ sort: _s, ...x }) => ({ ...x, people: x.people.sort((a, b) => a.localeCompare(b)) })),
+  }));
+  let required = 0;
+  let filled = 0;
+  for (const c of cells) if (c.inMonth) for (const s of c.shifts) { required += s.required; filled += Math.min(s.people.length, s.required); }
+  return {
+    facility: f,
+    days: cells,
+    weeks: weeks.map((w) => {
+      const sch = scheds.find((s) => s.periodStart === w);
+      return { weekStart: w, status: sch ? sch.status : null };
+    }),
+    totals: { required, filled, open: Math.max(0, required - filled) },
+  };
 }
 
 /* ------------------------------------------------------------- week view */
