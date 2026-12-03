@@ -72,6 +72,8 @@ export async function updateRule(
       setPath(params, f.key, n);
     }
   }
+  // Saving without changing anything keeps the confirmation (only real changes need re-confirming).
+  if (r.outcome === input.outcome && r.overridable === input.overridable && r.isActive === input.isActive && JSON.stringify(r.params ?? {}) === JSON.stringify(params)) return;
   await db.transaction(async (tx) => {
     // Any change resets confirmation for the changed rule.
     await tx.update(schedulingRules).set({ outcome: input.outcome, overridable: input.overridable, isActive: input.isActive, params, confirmedAt: null, confirmedBy: null, updatedBy: actor.userId }).where(eq(schedulingRules.id, ruleId));
@@ -108,6 +110,8 @@ export async function updateOvertimeRule(db: Db, actor: Actor, ctx: AuditContext
   if (!Number.isFinite(w) || w <= 0 || w > 168) throw new AppError("Weekly threshold must be between 1 and 168 hours.");
   if (warn !== null && (!Number.isFinite(warn) || warn <= 0 || warn > w)) throw new AppError("The early warning must be lower than the threshold.");
   if (!(input.workweekStartDay >= 0 && input.workweekStartDay <= 6)) throw new AppError("Choose a workweek start day.");
+  const same = Number(ot.weeklyThresholdHours) === w && (ot.warningAtHours === null ? warn === null : Number(ot.warningAtHours) === warn) && ot.workweekStartDay === input.workweekStartDay && ot.outcome === input.outcome && ot.overridable === input.overridable;
+  if (same) return;
   const values = { weeklyThresholdHours: String(w), warningAtHours: warn === null ? null : String(warn), workweekStartDay: input.workweekStartDay, outcome: input.outcome, overridable: input.overridable, confirmedAt: null, confirmedBy: null, updatedBy: actor.userId };
   await db.transaction(async (tx) => {
     await tx.update(overtimeRules).set(values).where(eq(overtimeRules.id, ot.id));

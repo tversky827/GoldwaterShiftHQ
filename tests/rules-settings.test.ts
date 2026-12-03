@@ -24,6 +24,10 @@ describe("rule settings (A2)", () => {
     await confirmRules(db, corp, ctxFor(corp), "Checked against OH/IN/KY rules and company policy");
     expect((await effectiveRules(db, orgId, mgr.id)).confirmed).toBe(true);
     const [rest] = await db.select().from(schedulingRules).where(and(eq(schedulingRules.organizationId, orgId), eq(schedulingRules.ruleType, "min_rest_hours")));
+    // Saving a rule without changing it keeps the confirmation.
+    const p0 = rest.params as { hours?: number };
+    await updateRule(db, corp, ctxFor(corp), rest.id, { outcome: rest.outcome, overridable: rest.overridable, isActive: rest.isActive, params: { hours: String(p0.hours ?? "") } });
+    expect((await effectiveRules(db, orgId, mgr.id)).confirmed).toBe(true);
     await updateRule(db, corp, ctxFor(corp), rest.id, { outcome: "approval_required", overridable: true, isActive: true, params: { hours: "10" } });
     const [after] = await db.select().from(schedulingRules).where(eq(schedulingRules.id, rest.id));
     expect((after.params as { hours: number }).hours).toBe(10);
