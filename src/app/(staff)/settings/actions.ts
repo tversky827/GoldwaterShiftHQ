@@ -226,7 +226,7 @@ export async function updateOvertimeAction(_: FormState, fd: FormData): Promise<
 export async function confirmRulesAction(_: FormState, fd: FormData): Promise<FormState> {
   const { confirmRules } = await import("@/server/scheduling/rule-settings");
   const res = await runAction(async ({ db, actor, audit }) => {
-    await confirmRules(db, actor, audit, String(fd.get("statement") ?? ""));
+    await confirmRules(db, actor, audit, String(fd.get("statement") ?? ""), fd.get("reviewed") === "on");
     return { ok: true, message: "Rules confirmed. The warning banner is removed from schedules." };
   });
   revalidatePath("/settings/rules");

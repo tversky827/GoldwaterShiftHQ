@@ -116,9 +116,12 @@ export async function updateOvertimeRule(db: Db, actor: Actor, ctx: AuditContext
 }
 
 /** Records that a corporate administrator reviewed the rules against law and contracts (decision A2). */
-export async function confirmRules(db: Db, actor: Actor, ctx: AuditContext, statement: string) {
+export const DEFAULT_CONFIRM_STATEMENT = "Reviewed against state labor rules and company policy.";
+
+export async function confirmRules(db: Db, actor: Actor, ctx: AuditContext, statement: string, reviewed = true) {
   if (!canManageRules(actor)) throw new AppError("Only corporate administrators can confirm rules.", "FORBIDDEN", 403);
-  if (statement.trim().length < 10) throw new AppError("Please describe what the rules were checked against (e.g. state regulations, union contract).");
+  if (!reviewed) throw new AppError("Tick the box to confirm you've reviewed the rules.");
+  statement = statement.trim() || DEFAULT_CONFIRM_STATEMENT;
   const now = new Date();
   await db.transaction(async (tx) => {
     await tx.update(schedulingRules).set({ confirmedAt: now, confirmedBy: actor.userId }).where(eq(schedulingRules.organizationId, actor.organizationId));

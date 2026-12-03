@@ -99,7 +99,11 @@ export function OvertimeForm({ ot, editable }: { ot: { weeklyThresholdHours: str
 export function ConfirmForm() {
   return (
     <ActionForm action={confirmRulesAction} submitLabel="Confirm rules">
-      <TextAreaField label="What did you check these rules against?" name="statement" required placeholder="e.g. Ohio, Indiana and Kentucky labor rules; our PTO/overtime policy; no union contracts" />
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-fill px-4 py-3">
+        <input type="checkbox" name="reviewed" required className="mt-0.5 size-[18px] shrink-0 cursor-pointer accent-[var(--color-accent)]" />
+        <span className="text-[15px]">I’ve reviewed these rules and they match our state labor rules and company policy.</span>
+      </label>
+      <TextAreaField label="Note (optional)" name="statement" placeholder="e.g. Illinois labor rules; our overtime policy; no union contracts" />
     </ActionForm>
   );
 }

@@ -29,6 +29,25 @@ if (args.rules && !profile) {
 }
 await seedDefaultRules(db, org.id, profile);
 if (profile) console.log(`Starting rules: ${profile.label} (confirm them in Settings > Rules).`);
+// BOOTSTRAP_CONFIRM_RULES="<statement>": confirm the org's rules once, on the owner's instruction, if they
+// aren't confirmed yet (recorded in the audit log as the first Corporate Admin). Edits later reset it as usual.
+async function confirmRulesFromEnv(adminUserId: string) {
+  const statement = process.env.BOOTSTRAP_CONFIRM_RULES?.trim();
+  if (!statement) return;
+  const { schedulingRules, overtimeRules } = await import("../src/db/schema.ts");
+  const { and, isNull } = await import("drizzle-orm");
+  const { audit } = await import("../src/server/audit.ts");
+  const open = await db.select({ id: schedulingRules.id }).from(schedulingRules).where(and(eq(schedulingRules.organizationId, org.id), isNull(schedulingRules.confirmedAt)));
+  const openOt = await db.select({ id: overtimeRules.id }).from(overtimeRules).where(and(eq(overtimeRules.organizationId, org.id), isNull(overtimeRules.confirmedAt)));
+  if (!open.length && !openOt.length) return;
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx.update(schedulingRules).set({ confirmedAt: now, confirmedBy: adminUserId }).where(eq(schedulingRules.organizationId, org.id));
+    await tx.update(overtimeRules).set({ confirmedAt: now, confirmedBy: adminUserId }).where(eq(overtimeRules.organizationId, org.id));
+    await audit(tx, { organizationId: org.id, actorUserId: adminUserId, actorType: "user" }, { action: "rules.confirmed", entityType: "scheduling_rule", reason: statement });
+  });
+  console.log("Rules confirmed (BOOTSTRAP_CONFIRM_RULES).");
+}
 let [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${args.email.toLowerCase()}`);
 if (!u) {
   [u] = await db.insert(users).values({ organizationId: org.id, email: args.email.toLowerCase(), displayName: args.name, status: "invited" }).returning();
@@ -58,6 +77,7 @@ async function ensureLogin(email: string, name: string, roleId: string, password
   console.log(`\nOrganization: ${org.name}\nInvitation link for ${x.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
 }
 await ensureLogin(u.email, u.displayName, roleIds.corporate_admin);
+await confirmRulesFromEnv(u.id);
 // Optional read-only login for someone to look around: --viewer-email x@y [--viewer-name "Name"]
 // BOOTSTRAP_DISABLE_EMAILS: comma-separated logins to switch off (sign-in refused, sessions ended).
 for (const email of (process.env.BOOTSTRAP_DISABLE_EMAILS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)) {

@@ -16,11 +16,11 @@ beforeAll(async () => {
 });
 
 describe("rule settings (A2)", () => {
-  it("starts unconfirmed; confirming needs a statement; any edit resets confirmation", async () => {
+  it("starts unconfirmed; confirming needs the review box ticked; any edit resets confirmation", async () => {
     const corp = await actorFor(db, "corporate@demo.test");
     const mgr = await facilityByCode(db, "MGR");
     expect((await effectiveRules(db, orgId, mgr.id)).confirmed).toBe(false);
-    await expect(confirmRules(db, corp, ctxFor(corp), "ok")).rejects.toThrow(/describe/);
+    await expect(confirmRules(db, corp, ctxFor(corp), "", false)).rejects.toThrow(/Tick the box/);
     await confirmRules(db, corp, ctxFor(corp), "Checked against OH/IN/KY rules and company policy");
     expect((await effectiveRules(db, orgId, mgr.id)).confirmed).toBe(true);
     const [rest] = await db.select().from(schedulingRules).where(and(eq(schedulingRules.organizationId, orgId), eq(schedulingRules.ruleType, "min_rest_hours")));
