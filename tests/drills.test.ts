@@ -72,6 +72,27 @@ describe("failure drills", () => {
     }
   });
 
+  it("timekeeping is fetched a day at a time; overnight shifts seen in two windows are stored and counted once", async () => {
+    const calls: [Date, Date][] = [];
+    const night = { id: "night-1", aodEmployeeKey: "999002", facility: "Maple Grove", workDate: "2026-11-20", punchIn: "2026-11-21T00:00:00.000Z", punchOut: "2026-11-21T12:00:00.000Z", hours: 12, isMock: true };
+    const src: AodSource = {
+      label: "AOD (window test)",
+      isDemo: true,
+      testConnection: async () => ({ ok: true, message: "ok" }),
+      fetchEmployees: async () => [],
+      fetchAttendance: async (from, to) => {
+        calls.push([from, to]);
+        return [night];
+      },
+    };
+    const out = await syncAodTimekeeping(db, { organizationId: orgId, source: src, trigger: "manual", days: 3 });
+    expect(out.ok).toBe(true);
+    expect(calls).toHaveLength(3);
+    for (const [a, b] of calls) expect(b.getTime() - a.getTime()).toBeLessThanOrEqual(86_400_000);
+    expect(out.message).toMatch(/: 1 attendance records imported/);
+    expect((await db.select({ n: count() }).from(timekeepingRecords).where(eq(timekeepingRecords.externalId, "night-1")))[0].n).toBe(1);
+  });
+
   it("the database is unreachable: the health check says so (503) without leaking details", async () => {
     const { GET } = await import("@/app/api/health/route");
     setDbForTests({ execute: async () => { throw new Error("connect ECONNREFUSED 10.0.0.5:5432 password=hunter2"); } } as unknown as Db);

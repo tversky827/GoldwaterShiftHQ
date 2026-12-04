@@ -50,7 +50,8 @@ export async function aodSource(db: Db, orgId: string): Promise<AodSource> {
 
 export async function runSync(db: Db, provider: Provider, opts: { organizationId: string; trigger: "manual" | "scheduled" | "system"; actorUserId?: string | null; ctx?: AuditContext }) {
   if (provider === "paycor") return syncPaycorEmployees(db, { ...opts, source: paycorSource(db, opts.organizationId) });
-  return syncAodTimekeeping(db, { ...opts, source: await aodSource(db, opts.organizationId) });
+  // Background syncs refresh the last 4 days (enough for late punch corrections); "Sync now" re-reads two weeks.
+  return syncAodTimekeeping(db, { ...opts, days: opts.trigger === "scheduled" ? 4 : 14, source: await aodSource(db, opts.organizationId) });
 }
 
 export async function syncNow(db: Db, actor: Actor, ctx: AuditContext, provider: Provider) {

@@ -4,14 +4,14 @@
  * the employee number matches exactly one employee; otherwise they stay
  * unlinked and appear on the reconciliation screen. Never creates employees.
  */
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import type { Db } from "@/db";
 import { employees, facilities, integrationConnections, integrationFieldMappings, integrationSyncLogs, timekeepingRecords } from "@/db/schema";
 import { log } from "../../log";
 import { employeeMatchField, getAodConfig, missingAodSettings } from "../config";
 import { IntegrationHttpError } from "../http";
 import { assertCanWrite } from "../ownership";
-import type { AodSource } from "./types";
+import type { AodSource, AttendanceRecord } from "./types";
 
 const norm = (k?: string | null) => (k ?? "").trim().replace(/^0+(?=\d)/, "").toUpperCase();
 
@@ -27,6 +27,11 @@ export async function syncAodTimekeeping(
     .from(integrationSyncLogs)
     .where(and(eq(integrationSyncLogs.organizationId, orgId), eq(integrationSyncLogs.provider, "aod"), eq(integrationSyncLogs.status, "running"), gt(integrationSyncLogs.startedAt, new Date(Date.now() - 30 * 60_000))));
   if (running) return { ok: false, message: "An Attendance on Demand synchronization is already in progress." };
+  // A sync that never finished (for example the server restarted mid-way) is marked as interrupted.
+  await db
+    .update(integrationSyncLogs)
+    .set({ status: "failed", finishedAt: new Date(), errorCount: 1, errorSummary: "Interrupted (the server restarted before it finished)." })
+    .where(and(eq(integrationSyncLogs.organizationId, orgId), eq(integrationSyncLogs.provider, "aod"), eq(integrationSyncLogs.status, "running"), lt(integrationSyncLogs.startedAt, new Date(Date.now() - 30 * 60_000))));
 
   const [logRow] = await db
     .insert(integrationSyncLogs)
@@ -48,79 +53,94 @@ export async function syncAodTimekeeping(
   const missing = opts.source.isDemo ? [] : missingAodSettings(cfg);
   if (missing.length) return fail(`Missing settings: ${missing.join(", ")}`);
 
+  // Fetch and save one day at a time (each window spans two days, so overnight shifts are always
+  // paired): a whole fortnight for ~1,000 people in one SOAP reply exhausted a 512 MB server.
+  // Record ids are stable, so the overlapping days simply update the same rows.
   const to = new Date();
-  const from = new Date(to.getTime() - (opts.days ?? 14) * 86_400_000);
-  let records;
-  try {
-    records = await opts.source.fetchAttendance(from, to);
-    // Facilities the organization doesn't schedule in ShiftHQ (AOD_IGNORE_FACILITIES).
-    const ignored = new Set(cfg.ignoreFacilities ?? []);
-    if (ignored.size) records = records.filter((r) => !(r.facility && ignored.has(r.facility.toLowerCase())));
-  } catch (e) {
-    return fail(e instanceof IntegrationHttpError ? e.plainEnglish : (e as Error).message);
-  }
-
+  const days = Math.max(1, Math.min(opts.days ?? 14, 62));
+  const from = new Date(to.getTime() - days * 86_400_000);
+  const ignored = new Set(cfg.ignoreFacilities ?? []);
   assertCanWrite("aod", ["punchIn", "punchOut", "hours", "approved"]);
   const field = employeeMatchField();
-  let linked = 0;
-  let unlinked = 0;
-  try {
-    await db.transaction(async (tx) => {
-      const emps = await tx
-        .select({ id: employees.id, key: field === "badgeNumber" ? employees.badgeNumber : employees.employeeNumber })
-        .from(employees)
-        .where(eq(employees.organizationId, orgId));
-      const byKey = new Map<string, string[]>();
-      for (const e of emps) {
-        const k = norm(e.key);
-        if (k) byKey.set(k, [...(byKey.get(k) ?? []), e.id]);
-      }
-      const maps = await tx.select().from(integrationFieldMappings).where(and(eq(integrationFieldMappings.organizationId, orgId), eq(integrationFieldMappings.sourceType, "location")));
-      const facs = await tx.select({ id: facilities.id, name: facilities.name }).from(facilities).where(eq(facilities.organizationId, orgId));
-      const facByName = new Map<string, string>();
-      for (const f of facs) facByName.set(f.name.toLowerCase(), f.id);
-      for (const m of maps.filter((m) => m.provider === "paycor")) if (m.facilityId) facByName.set(m.sourceValue.toLowerCase(), m.facilityId);
-      for (const m of maps.filter((m) => m.provider === "aod")) if (m.facilityId) facByName.set(m.sourceValue.toLowerCase(), m.facilityId);
 
-      for (const r of records) {
-        const ids = byKey.get(norm(r.aodEmployeeKey));
-        const employeeId = ids?.length === 1 ? ids[0] : null;
-        if (employeeId) linked++;
-        else unlinked++;
-        const values = {
-          organizationId: orgId,
-          source: "aod" as const,
-          externalId: r.id,
-          externalEmployeeKey: r.aodEmployeeKey || null,
-          employeeId,
-          facilityId: r.facility ? (facByName.get(r.facility.toLowerCase()) ?? null) : null,
-          externalFacility: r.facility ?? null,
-          externalJob: r.jobTitle ?? null,
-          workDate: r.workDate,
-          punchIn: r.punchIn ? new Date(r.punchIn) : null,
-          punchOut: r.punchOut ? new Date(r.punchOut) : null,
-          hours: r.hours !== undefined ? String(r.hours) : null,
-          approved: r.approved ?? null,
-          syncLogId: logRow.id,
-          isDemo: r.isMock,
-          importedAt: new Date(),
-        };
-        const { organizationId: _o, source: _s, externalId: _e, ...updatable } = values;
-        await tx
-          .insert(timekeepingRecords)
-          .values(values)
-          .onConflictDoUpdate({ target: [timekeepingRecords.organizationId, timekeepingRecords.source, timekeepingRecords.externalId], set: updatable });
-      }
-    });
-  } catch (e) {
-    log.error("aod.sync_apply_failed", { message: (e as Error).message });
-    return fail("The timekeeping import stopped unexpectedly and was rolled back. No records were changed.");
+  const emps = await db
+    .select({ id: employees.id, key: field === "badgeNumber" ? employees.badgeNumber : employees.employeeNumber })
+    .from(employees)
+    .where(eq(employees.organizationId, orgId));
+  const byKey = new Map<string, string[]>();
+  for (const e of emps) {
+    const k = norm(e.key);
+    if (k) byKey.set(k, [...(byKey.get(k) ?? []), e.id]);
   }
+  const maps = await db.select().from(integrationFieldMappings).where(and(eq(integrationFieldMappings.organizationId, orgId), eq(integrationFieldMappings.sourceType, "location")));
+  const facs = await db.select({ id: facilities.id, name: facilities.name }).from(facilities).where(eq(facilities.organizationId, orgId));
+  const facByName = new Map<string, string>();
+  for (const f of facs) facByName.set(f.name.toLowerCase(), f.id);
+  for (const m of maps.filter((m) => m.provider === "paycor")) if (m.facilityId) facByName.set(m.sourceValue.toLowerCase(), m.facilityId);
+  for (const m of maps.filter((m) => m.provider === "aod")) if (m.facilityId) facByName.set(m.sourceValue.toLowerCase(), m.facilityId);
+
+  const linkedIds = new Set<string>();
+  const unlinkedIds = new Set<string>();
+  let windowsDone = 0;
+  for (let start = from; start < to; start = new Date(start.getTime() + 86_400_000)) {
+    const end = new Date(Math.min(to.getTime(), start.getTime() + 86_400_000));
+    let records: AttendanceRecord[];
+    try {
+      records = await opts.source.fetchAttendance(start, end);
+      // Facilities the organization doesn't schedule in ShiftHQ (AOD_IGNORE_FACILITIES).
+      if (ignored.size) records = records.filter((r) => !(r.facility && ignored.has(r.facility.toLowerCase())));
+    } catch (e) {
+      const why = e instanceof IntegrationHttpError ? e.plainEnglish : (e as Error).message;
+      return fail(windowsDone ? `${why} (Stopped part-way: ${windowsDone} of ${days} days were imported; click Sync now to try again.)` : why);
+    }
+    try {
+      await db.transaction(async (tx) => {
+        for (const r of records) {
+          const ids = byKey.get(norm(r.aodEmployeeKey));
+          const employeeId = ids?.length === 1 ? ids[0] : null;
+          if (employeeId) {
+            linkedIds.add(r.id);
+            unlinkedIds.delete(r.id);
+          } else if (!linkedIds.has(r.id)) unlinkedIds.add(r.id);
+          const values = {
+            organizationId: orgId,
+            source: "aod" as const,
+            externalId: r.id,
+            externalEmployeeKey: r.aodEmployeeKey || null,
+            employeeId,
+            facilityId: r.facility ? (facByName.get(r.facility.toLowerCase()) ?? null) : null,
+            externalFacility: r.facility ?? null,
+            externalJob: r.jobTitle ?? null,
+            workDate: r.workDate,
+            punchIn: r.punchIn ? new Date(r.punchIn) : null,
+            punchOut: r.punchOut ? new Date(r.punchOut) : null,
+            hours: r.hours !== undefined ? String(r.hours) : null,
+            approved: r.approved ?? null,
+            syncLogId: logRow.id,
+            isDemo: r.isMock,
+            importedAt: new Date(),
+          };
+          const { organizationId: _o, source: _s, externalId: _e, ...updatable } = values;
+          await tx
+            .insert(timekeepingRecords)
+            .values(values)
+            .onConflictDoUpdate({ target: [timekeepingRecords.organizationId, timekeepingRecords.source, timekeepingRecords.externalId], set: updatable });
+        }
+      });
+    } catch (e) {
+      log.error("aod.sync_apply_failed", { message: (e as Error).message });
+      return fail(`The timekeeping import stopped unexpectedly${windowsDone ? ` after ${windowsDone} of ${days} days` : ""}; that day was rolled back. Click Sync now to try again.`);
+    }
+    windowsDone++;
+  }
+  const linked = linkedIds.size;
+  const unlinked = unlinkedIds.size;
+  const total = linked + unlinked;
 
   await db
     .update(integrationSyncLogs)
-    .set({ status: "success", finishedAt: new Date(), recordsReceived: records.length, recordsCreated: records.length, details: { linked, unlinked } })
+    .set({ status: "success", finishedAt: new Date(), recordsReceived: total, recordsCreated: total, details: { linked, unlinked, days } })
     .where(eq(integrationSyncLogs.id, logRow.id));
   await touch({ lastSuccessAt: new Date(), lastError: null, status: "connected" });
-  return { ok: true, syncLogId: logRow.id, message: `${opts.source.label}: ${records.length} attendance records imported (${linked} linked to employees, ${unlinked} unmatched).` };
+  return { ok: true, syncLogId: logRow.id, message: `${opts.source.label}: ${total} attendance records imported (${linked} linked to employees, ${unlinked} unmatched).` };
 }
