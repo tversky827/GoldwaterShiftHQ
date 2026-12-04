@@ -7,6 +7,8 @@
  * --rules picks a starting rule profile (src/db/seed/rules.ts RULE_PROFILES); omit for the examples.
  */
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((a) => { const [k, ...v] = a.trim().split(" "); return [k, v.join(" ").replace(/^"|"$/g, "")]; }));
+// BOOTSTRAP_ORG_NAME overrides --org, so hosting settings can rename the organization without editing the start command.
+if (process.env.BOOTSTRAP_ORG_NAME?.trim()) args.org = process.env.BOOTSTRAP_ORG_NAME.trim();
 if (!args.org || !args.email || !args.name) {
   console.error('Usage: npm run bootstrap -- --org "Organization name" --email admin@company.com --name "Full Name"');
   process.exit(1);
@@ -49,12 +51,13 @@ async function confirmRulesFromEnv(adminUserId: string) {
   console.log("Rules confirmed (BOOTSTRAP_CONFIRM_RULES).");
 }
 let [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${args.email.toLowerCase()}`);
+const adminCreated = !u;
 if (!u) {
   [u] = await db.insert(users).values({ organizationId: org.id, email: args.email.toLowerCase(), displayName: args.name, status: "invited" }).returning();
   await db.insert(userRoles).values({ userId: u.id, roleId: roleIds.corporate_admin, scopeType: "organization" });
 }
 /** Creates (once) a user with one org-wide role and prints a one-time link until they sign in. */
-async function ensureLogin(email: string, name: string, roleId: string, password?: string) {
+async function ensureLogin(email: string, name: string, roleId: string, password?: string, emailIt = false) {
   let [x] = await db.select().from(users).where(sql`lower(${users.email}) = ${email.toLowerCase()}`);
   if (!x) {
     [x] = await db.insert(users).values({ organizationId: org.id, email: email.toLowerCase(), displayName: name, status: "invited" }).returning();
@@ -75,8 +78,17 @@ async function ensureLogin(email: string, name: string, roleId: string, password
   }
   const token = await createInvitation(db, x.id, null);
   console.log(`\nOrganization: ${org.name}\nInvitation link for ${x.email} (valid 7 days, single use):\n\n  ${appBaseUrl()}/invite/${token}\n`);
+  // A brand-new admin also gets the link by email when email is switched on (once: only when the login was just created).
+  if (emailIt) {
+    const { sendEmailNow } = await import("../src/server/notifications.ts");
+    const r = await sendEmailNow(
+      { userId: x.id, email: x.email, displayName: x.displayName },
+      { title: "Your Shift HQ is ready", body: `Shift HQ has been set up for ${org.name}, with you as the corporate administrator.\n\nUse the button below to create your password. The link works once and expires in 7 days.`, link: `${appBaseUrl()}/invite/${token}`, ctaLabel: "Create my password", footer: "If you weren't expecting this, you can ignore this email." },
+    );
+    console.log(r.sent ? `Invitation emailed to ${x.email}.` : `Invitation not emailed (${r.error ?? "email is off"}); use the link above.`);
+  }
 }
-await ensureLogin(u.email, u.displayName, roleIds.corporate_admin);
+await ensureLogin(u.email, u.displayName, roleIds.corporate_admin, undefined, adminCreated);
 await confirmRulesFromEnv(u.id);
 // Optional read-only login for someone to look around: --viewer-email x@y [--viewer-name "Name"]
 // BOOTSTRAP_DISABLE_EMAILS: comma-separated logins to switch off (sign-in refused, sessions ended).
