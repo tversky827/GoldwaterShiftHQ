@@ -79,6 +79,8 @@ describe("saving census", () => {
           value: [
             { id: "m1", subject: "Goldwater Corporate Census 11/30/26", receivedDateTime: "2026-12-01T15:34:00Z", from: { emailAddress: { address: "census@example.com" } }, body: { content: HTML.replace("11/29/2026", "11/30/2026") } },
             { id: "m2", subject: "Goldwater Corporate Census 11/30/26", receivedDateTime: "2026-12-01T16:00:00Z", from: { emailAddress: { address: "someone@else.com" } }, body: { content: HTML } },
+            // The sender re-sent yesterday's table under a new subject date: saved under the table's date, and flagged.
+            { id: "m3", subject: "Goldwater Corporate Census 12/1/26", receivedDateTime: "2026-12-02T15:30:00Z", from: { emailAddress: { address: "census@example.com" } }, body: { content: HTML.replace("11/29/2026", "11/30/2026") } },
           ],
         });
       }
@@ -86,10 +88,12 @@ describe("saving census", () => {
     }) as typeof fetch;
     try {
       const r = await fetchCensusFromMailbox(db, orgId, { fetchImpl, now: new Date("2026-12-01T17:00:00Z") });
-      expect(r).toMatchObject({ ok: true, dates: ["2026-11-30"] });
+      expect(r).toMatchObject({ ok: true, dates: ["2026-11-30", "2026-11-30"] });
+      expect(r.message).toMatch(/contains the table for 2026-11-30, not 2026-12-01/);
+      expect(await db.select().from(facilityCensus).where(eq(facilityCensus.censusDate, "2026-12-01"))).toHaveLength(0);
       expect(calls.some((u) => u.includes("users/owner%40example.com/mailFolders"))).toBe(true);
       const [row] = await db.select().from(facilityCensus).where(and(eq(facilityCensus.censusDate, "2026-11-30"), eq(facilityCensus.source, "mailbox")));
-      expect(row.sourceRef).toBe("m1");
+      expect(row.sourceRef).toBe("m3");
     } finally {
       vi.unstubAllEnvs();
     }

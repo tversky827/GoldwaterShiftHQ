@@ -246,20 +246,25 @@ export async function fetchCensusFromMailbox(db: Db, organizationId: string, opt
     );
     const done: string[] = [];
     const problems: string[] = [];
+    const mismatched: string[] = [];
     for (const m of r.value) {
       const from = m.from?.emailAddress?.address?.toLowerCase() ?? "";
       if (c.senders.length && !c.senders.includes(from)) continue;
       if (!/census/i.test(m.subject)) continue;
       try {
-        const parsed = parseCensus(m.body?.content ?? "", parseCensusDate(m.subject));
+        const subjectDate = parseCensusDate(m.subject);
+        const parsed = parseCensus(m.body?.content ?? "", subjectDate);
+        // The table's own "report for date" wins. If the subject disagrees, the sender probably re-sent an old table.
+        if (subjectDate && parsed.date && subjectDate !== parsed.date) mismatched.push(`"${m.subject}" contains the table for ${parsed.date}, not ${subjectDate}; it was saved as ${parsed.date}. Ask the sender to resend ${subjectDate}.`);
         const s = await saveCensus(db, organizationId, { organizationId, actorUserId: null }, parsed, "mailbox", m.id);
         done.push(s.date);
       } catch (e) {
         problems.push(`${m.subject}: ${(e as Error).message}`);
       }
     }
-    const message = done.length ? `Census read for ${[...new Set(done)].join(", ")}.` : "No new census emails.";
+    const message = (done.length ? `Census read for ${[...new Set(done)].join(", ")}.` : "No new census emails.") + (mismatched.length ? ` Note: ${mismatched.join(" ")}` : "");
     if (problems.length) log.error("census.mailbox_problems", { count: problems.length });
+    if (mismatched.length) log.warn("census.date_mismatch", { count: mismatched.length });
     return { ok: true as const, message: problems.length ? `${message} Problems: ${problems.join(" ")}` : message, dates: done };
   } catch (e) {
     const message = (e as Error).message;

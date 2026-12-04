@@ -1,11 +1,12 @@
 # Render Blueprint for the TEMPORARY Paycor-sandbox test copy of ShiftHQ.
 # Paycor SANDBOX (sample data) + the REAL AOD account, read-only (owner's choice, 2026-11-30).
-# Free plan, no backups; the database is deleted when the free plan expires.
+# Paid since 2026-12-04 (owner upgraded in the dashboard): web service Starter, database Basic-1gb.
+# Keep these plans in sync with the dashboard so a blueprint sync never moves them back to free.
 # Secrets are never stored here: Render generates the app's own keys, and the
 # Paycor values marked "sync: false" are typed into the Render dashboard.
 databases:
   - name: shifthq-sandbox-db
-    plan: free
+    plan: basic-1gb
     region: oregon
     postgresMajorVersion: "16"
     databaseName: shifthq_sandbox_db
@@ -16,7 +17,7 @@ services:
   - type: web
     name: shifthq-sandbox
     runtime: node
-    plan: free
+    plan: starter
     region: oregon
     branch: claude/clever-maxwell-1f0fvt
     autoDeploy: true
