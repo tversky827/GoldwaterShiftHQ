@@ -93,6 +93,23 @@ describe("failure drills", () => {
     expect((await db.select({ n: count() }).from(timekeepingRecords).where(eq(timekeepingRecords.externalId, "night-1")))[0].n).toBe(1);
   });
 
+  it("a sync cut off by a server restart stops blocking after 10 quiet minutes; a live one still blocks", async () => {
+    const src: AodSource = { label: "AOD (restart test)", isDemo: true, testConnection: async () => ({ ok: true, message: "ok" }), fetchEmployees: async () => [], fetchAttendance: async () => [] };
+    const old = new Date(Date.now() - 11 * 60_000);
+    const [dead] = await db.insert(integrationSyncLogs).values({ organizationId: orgId, provider: "aod", environment: "mock", syncType: "timekeeping", trigger: "manual", startedAt: old, details: { done: 3, days: 14, heartbeatAt: old.toISOString() } }).returning();
+    const out = await syncAodTimekeeping(db, { organizationId: orgId, source: src, trigger: "manual", days: 1 });
+    expect(out.ok).toBe(true);
+    const [after] = await db.select().from(integrationSyncLogs).where(eq(integrationSyncLogs.id, dead.id));
+    expect(after.status).toBe("failed");
+    expect(after.errorSummary).toMatch(/Interrupted/);
+    // Started long ago but still saving days: not stale.
+    await db.insert(integrationSyncLogs).values({ organizationId: orgId, provider: "aod", environment: "mock", syncType: "timekeeping", trigger: "manual", startedAt: old, details: { done: 9, days: 14, heartbeatAt: new Date().toISOString() } });
+    const blocked = await syncAodTimekeeping(db, { organizationId: orgId, source: src, trigger: "manual", days: 1 });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.message).toMatch(/already in progress/);
+    await db.update(integrationSyncLogs).set({ status: "failed" }).where(eq(integrationSyncLogs.status, "running"));
+  });
+
   it("the database is unreachable: the health check says so (503) without leaking details", async () => {
     const { GET } = await import("@/app/api/health/route");
     setDbForTests({ execute: async () => { throw new Error("connect ECONNREFUSED 10.0.0.5:5432 password=hunter2"); } } as unknown as Db);

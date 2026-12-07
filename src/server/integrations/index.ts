@@ -17,7 +17,7 @@ import { hasOrgWide, type Actor } from "../rbac/access";
 import { AodFileSource } from "./aod/file";
 import { DemoAodSource } from "./aod/demo";
 import { AodSoapClient } from "./aod/soap";
-import { syncAodTimekeeping } from "./aod/sync";
+import { AOD_STALE_MS, syncAodTimekeeping, syncLastAlive, syncProgress } from "./aod/sync";
 import type { AodSource } from "./aod/types";
 import { getAodConfig, getPaycorConfig, missingAodSettings, missingPaycorSettings } from "./config";
 import { PaycorClient } from "./paycor/client";
@@ -121,9 +121,11 @@ export async function integrationOverview(db: Db, actor: Actor) {
     const lastFailure = myLogs.find((l) => l.status === "failed");
     let status: DisplayStatus;
     let reason: string;
-    if (latest?.status === "running" && Date.now() - latest.startedAt.getTime() < 30 * 60_000) {
+    const aliveFor = provider === "aod" ? AOD_STALE_MS : 30 * 60_000;
+    if (latest?.status === "running" && Date.now() - (provider === "aod" ? syncLastAlive(latest) : latest.startedAt.getTime()) < aliveFor) {
       status = "syncing";
-      reason = "Synchronization in progress.";
+      const prog = provider === "aod" ? syncProgress(latest) : null;
+      reason = prog ? `Synchronization in progress: ${prog.done} of ${prog.days} days imported. You can leave this page.` : "Synchronization in progress.";
     } else if (missing.length) {
       status = "disconnected";
       reason = `Missing settings: ${missing.join(", ")}`;

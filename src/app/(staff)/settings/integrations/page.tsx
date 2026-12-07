@@ -107,7 +107,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                       <dd className="mt-1">{s.lastTest?.lastTestAt ? `${s.lastTest.lastTestOk ? "Passed" : "Failed"} ${relativeTime(s.lastTest.lastTestAt)}` : "Not tested"}</dd>
                     </div>
                   </dl>
-                  {s.lastFailureMessage && s.status !== "connected" && <div className="rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">{s.lastFailureMessage}</div>}
+                  {s.lastFailureMessage && s.status !== "connected" && s.status !== "syncing" && <div className="rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">{s.lastFailureMessage}</div>}
                   {manage && <ConnectionButtons provider={s.provider} canSync />}
                   {s.provider === "aod" && o.aod.mode === "soap" && manage && (
                     <div className="space-y-2 border-t border-line pt-4">

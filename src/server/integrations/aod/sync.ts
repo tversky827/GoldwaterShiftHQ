@@ -4,7 +4,7 @@
  * the employee number matches exactly one employee; otherwise they stay
  * unlinked and appear on the reconciliation screen. Never creates employees.
  */
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
 import { employees, facilities, integrationConnections, integrationFieldMappings, integrationSyncLogs, timekeepingRecords } from "@/db/schema";
 import { log } from "../../log";
@@ -12,6 +12,20 @@ import { employeeMatchField, getAodConfig, missingAodSettings } from "../config"
 import { IntegrationHttpError } from "../http";
 import { assertCanWrite } from "../ownership";
 import type { AodSource, AttendanceRecord } from "./types";
+
+/**
+ * A running AOD sync saves a heartbeat after every day it imports. One with no sign of life for
+ * this long was cut off (usually a server restart during an update) and no longer blocks "Sync now".
+ */
+export const AOD_STALE_MS = 10 * 60_000;
+export function syncLastAlive(l: { startedAt: Date; details: unknown }): number {
+  const hb = (l.details as { heartbeatAt?: string } | null)?.heartbeatAt;
+  return Math.max(l.startedAt.getTime(), hb ? Date.parse(hb) || 0 : 0);
+}
+export function syncProgress(l: { details: unknown }): { done: number; days: number } | null {
+  const d = l.details as { done?: number; days?: number } | null;
+  return d && typeof d.done === "number" && typeof d.days === "number" ? { done: d.done, days: d.days } : null;
+}
 
 const norm = (k?: string | null) => (k ?? "").trim().replace(/^0+(?=\d)/, "").toUpperCase();
 
@@ -22,20 +36,24 @@ export async function syncAodTimekeeping(
   const cfg = getAodConfig();
   const environment = opts.source.isDemo ? "mock" : cfg.environment;
   const orgId = opts.organizationId;
-  const [running] = await db
-    .select({ id: integrationSyncLogs.id })
+  const runningLogs = await db
+    .select({ id: integrationSyncLogs.id, startedAt: integrationSyncLogs.startedAt, details: integrationSyncLogs.details })
     .from(integrationSyncLogs)
-    .where(and(eq(integrationSyncLogs.organizationId, orgId), eq(integrationSyncLogs.provider, "aod"), eq(integrationSyncLogs.status, "running"), gt(integrationSyncLogs.startedAt, new Date(Date.now() - 30 * 60_000))));
-  if (running) return { ok: false, message: "An Attendance on Demand synchronization is already in progress." };
-  // A sync that never finished (for example the server restarted mid-way) is marked as interrupted.
-  await db
-    .update(integrationSyncLogs)
-    .set({ status: "failed", finishedAt: new Date(), errorCount: 1, errorSummary: "Interrupted (the server restarted before it finished)." })
-    .where(and(eq(integrationSyncLogs.organizationId, orgId), eq(integrationSyncLogs.provider, "aod"), eq(integrationSyncLogs.status, "running"), lt(integrationSyncLogs.startedAt, new Date(Date.now() - 30 * 60_000))));
+    .where(and(eq(integrationSyncLogs.organizationId, orgId), eq(integrationSyncLogs.provider, "aod"), eq(integrationSyncLogs.status, "running")));
+  const now = Date.now();
+  if (runningLogs.some((l) => now - syncLastAlive(l) < AOD_STALE_MS)) return { ok: false, message: "An Attendance on Demand synchronization is already in progress." };
+  // A sync that stopped showing signs of life (for example the server restarted mid-way) is marked as interrupted.
+  const stale = runningLogs.map((l) => l.id);
+  if (stale.length)
+    await db
+      .update(integrationSyncLogs)
+      .set({ status: "failed", finishedAt: new Date(), errorCount: 1, errorSummary: "Interrupted (the server restarted before it finished). Days already imported were kept." })
+      .where(and(inArray(integrationSyncLogs.id, stale), eq(integrationSyncLogs.status, "running")));
 
+  const days = Math.max(1, Math.min(opts.days ?? 14, 62));
   const [logRow] = await db
     .insert(integrationSyncLogs)
-    .values({ organizationId: orgId, provider: "aod", environment, syncType: "timekeeping", trigger: opts.trigger, initiatedBy: opts.actorUserId ?? null })
+    .values({ organizationId: orgId, provider: "aod", environment, syncType: "timekeeping", trigger: opts.trigger, initiatedBy: opts.actorUserId ?? null, details: { done: 0, days, heartbeatAt: new Date().toISOString() } })
     .returning();
 
   const touch = async (patch: Partial<typeof integrationConnections.$inferInsert>) => {
@@ -57,7 +75,6 @@ export async function syncAodTimekeeping(
   // paired): a whole fortnight for ~1,000 people in one SOAP reply exhausted a 512 MB server.
   // Record ids are stable, so the overlapping days simply update the same rows.
   const to = new Date();
-  const days = Math.max(1, Math.min(opts.days ?? 14, 62));
   const from = new Date(to.getTime() - days * 86_400_000);
   const ignored = new Set(cfg.ignoreFacilities ?? []);
   assertCanWrite("aod", ["punchIn", "punchOut", "hours", "approved"]);
@@ -132,6 +149,10 @@ export async function syncAodTimekeeping(
       return fail(`The timekeeping import stopped unexpectedly${windowsDone ? ` after ${windowsDone} of ${days} days` : ""}; that day was rolled back. Click Sync now to try again.`);
     }
     windowsDone++;
+    await db
+      .update(integrationSyncLogs)
+      .set({ details: { done: windowsDone, days, heartbeatAt: new Date().toISOString() } })
+      .where(eq(integrationSyncLogs.id, logRow.id));
   }
   const linked = linkedIds.size;
   const unlinked = unlinkedIds.size;
