@@ -1,204 +1,198 @@
 "use client";
 
+import * as Dialog from "@radix-ui/react-dialog";
+import { Download, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, PageHeader, Select } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import type { AuditCell, AuditPerson, AuditSection, DailyLaborReport } from "@/server/report-daily";
 
 const SH = ["AM", "PM", "6–10", "NOC"];
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
 const sign = (v: number, d = 1) => {
   const x = Math.round(v * 10 ** d) / 10 ** d;
-  return x === 0 ? "0" : `${x > 0 ? "+" : ""}${x.toFixed(d)}`;
+  return x === 0 ? "0" : `${x > 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
 };
 const hrs = (v: number) => Math.round(v).toLocaleString("en-US");
-/** Colour by shift-equivalents, as in the owner's file: about a quarter shift either way. */
+/** Colour by shift-equivalents (about a quarter shift either way), as in the owner's Daily Labor Audit. */
 const tone = (c: AuditCell) => (Math.round(c.shiftEq * 10) / 10 >= 0.3 ? "over" : Math.round(c.shiftEq * 10) / 10 <= -0.3 ? "under" : "ok");
+const CELL = { over: "bg-critical-soft text-critical", under: "bg-accent-soft text-accent", ok: "text-ink-2" } as const;
+const TEXT = { over: "text-critical", under: "text-accent", ok: "text-ink-2" } as const;
 
 type Pick = { section: AuditSection; facility: string | null; bucket: number | null };
 
-export function DailyView({ r, orgName, exportHref }: { r: DailyLaborReport; orgName: string; exportHref: string | null }) {
+export function DailyView({ r, exportHref, tabs }: { r: DailyLaborReport; orgName?: string; exportHref: string | null; tabs: React.ReactNode }) {
   const router = useRouter();
   const [focus, setFocus] = useState<"shift" | "hour">("shift");
   const [pick, setPick] = useState<Pick | null>(null);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setPick(null);
-    document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
-  }, []);
   const week = `${longDay(r.weekFrom).replace(/, \d{4}$/, "")} – ${longDay(r.date)}`;
 
-  const Val = ({ c, bold }: { c: AuditCell; bold?: boolean }) => (
-    <>
-      <span className="var">{focus === "shift" ? sign(c.shiftEq) : sign(c.variance, 0)}</span>
-      <span className="ab" style={bold ? { fontWeight: 700 } : undefined}>
-        {hrs(c.actual)}
-        <i>/</i>
-        {hrs(c.budget)}
-        <em>h</em>
-      </span>
-    </>
+  const Val = ({ c }: { c: AuditCell }) => (
+    <div className="leading-tight">
+      <div className="tabular text-[15px] font-bold">{focus === "shift" ? sign(c.shiftEq) : sign(c.variance, 0)}</div>
+      <div className="tabular mt-0.5 text-[11px] font-medium text-muted">
+        {hrs(c.actual)} / {hrs(c.budget)} h
+      </div>
+    </div>
   );
+  const Cell = ({ c, onClick, className }: { c: AuditCell; onClick?: () => void; className?: string }) =>
+    c.notRun && !c.actual ? (
+      <td className={cn("bg-midnight", className)} aria-label="Shift not run" />
+    ) : (
+      <td className={cn("h-14 px-2 text-center align-middle transition-shadow", CELL[tone(c)], onClick && "cursor-pointer hover:shadow-[inset_0_0_0_2px_var(--color-accent)]", className)} onClick={onClick}>
+        <Val c={c} />
+      </td>
+    );
 
   return (
-    <div className="dla">
-      <style>{CSS}</style>
-      <div className="sheet">
-        <div className="mast">
-          <div>
-            <div className="org">{orgName} · Daily Labor Audit</div>
-            <h1>Staffing vs Budget — Variance Report</h1>
-            <div className="sub">Actual labor vs the shift budget, by building and shift</div>
-          </div>
-          <div className="picker">
-            <label htmlFor="daypick">Report date</label>
-            <select id="daypick" value={r.date} onChange={(e) => router.push(`/reports?view=daily&day=${e.target.value}`)}>
+    <div>
+      <PageHeader
+        eyebrow={`Daily labor audit · ${weekday(r.date)}`}
+        title="Staffing vs budget"
+        subtitle="Clocked hours against the shift budget, by building and shift."
+        action={
+          <>
+            <Select aria-label="Report date" className="h-11 w-auto min-w-[200px] font-semibold" value={r.date} onChange={(e) => router.push(`/reports?view=daily&day=${e.target.value}`)}>
               {!r.dates.includes(r.date) && <option value={r.date}>{longDay(r.date)}</option>}
               {r.dates.map((d) => (
                 <option key={d} value={d}>
                   {longDay(d)}
                 </option>
               ))}
-            </select>
+            </Select>
             {exportHref && (
-              <a className="xl" href={exportHref}>
-                Export to Excel
-              </a>
+              <Button asChild>
+                <a href={exportHref}>
+                  <Download /> Export to Excel
+                </a>
+              </Button>
             )}
-          </div>
-        </div>
+          </>
+        }
+      />
+      {tabs}
 
-        <p className="lede">
-          {r.sections.length > 1 ? (
-            <>
-              {r.sections.map((s) => s.title.split(" ")[0]).join(" and ")} are reported <b>separately</b>.{" "}
-            </>
-          ) : null}
-          Each cell&rsquo;s big number is <b>over or under budget</b> — pick <b>Shifts</b> (one shift = one person) or <b>Hours</b> below. Actual / budgeted hours are beneath. <b style={{ color: "var(--over)" }}>Red</b> over, <b style={{ color: "var(--under)" }}>blue</b> under. Use the <b>Report date</b> dropdown to switch days. <b>Click any cell</b> to see who worked it.
+      <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <p className="max-w-3xl text-[14px] leading-relaxed text-muted">
+          Each cell&rsquo;s big number is <b className="text-ink">over or under budget</b>, in shifts (one shift = one person) or hours; actual / budgeted hours are beneath. <b className="text-critical">Red</b> is over, <b className="text-accent">blue</b> is under. Tap any cell to see who worked it.
         </p>
-        <div className="focusbar">
-          <span className="focuslbl">Focus</span>
-          <div className="seg">
-            <button className={`focusbtn ${focus === "shift" ? "on" : ""}`} onClick={() => setFocus("shift")}>
-              Shifts
+        <div className="inline-flex shrink-0 self-start rounded-full bg-fill p-1 text-[13px]" role="radiogroup" aria-label="Show">
+          {(["shift", "hour"] as const).map((f) => (
+            <button key={f} role="radio" aria-checked={focus === f} onClick={() => setFocus(f)} className={cn("rounded-full px-4 py-1.5", focus === f ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
+              {f === "shift" ? "Shifts" : "Hours"}
             </button>
-            <button className={`focusbtn ${focus === "hour" ? "on" : ""}`} onClick={() => setFocus("hour")}>
-              Hours
-            </button>
-          </div>
-        </div>
-
-        {!r.sections.length && <p className="lede">There&rsquo;s no staffing budget for these buildings yet, so there&rsquo;s nothing to compare. Import the staffing numbers (Facilities → Import staffing) first.</p>}
-        {r.sections.length > 0 && !r.timekeepingAvailable && <div className="warn">No clock-ins have arrived for {longDay(r.date)} yet. Attendance on Demand punches come in every few hours; try the day before.</div>}
-
-        {r.sections.map((s, si) => {
-          const d = s.total.day;
-          const dollars = s.rate ? Math.abs(d.variance) * s.rate : null;
-          return (
-            <section className="sec" key={s.jobId}>
-              <div className="secbar">
-                <h2>{s.title}</h2>
-                <div className={`secsum ${tone(d)}`}>
-                  {sign(d.shiftEq)} shift-equivalents {d.shiftEq >= 0 ? "over" : "under"} budget{" "}
-                  <span>
-                    · {sign(d.variance, 0)} hrs {d.variance >= 0 ? "over" : "under"}
-                    {dollars !== null ? ` · $${Math.round(dollars).toLocaleString("en-US")} @ $${s.rate}/hr` : ""} · {hrs(d.actual)} / {hrs(d.budget)} hrs
-                  </span>
-                </div>
-              </div>
-              <p className="note">
-                {s.note ? `${s.note} ` : si === 0 ? (
-                  <>
-                    Big number = over / under budget — toggle <b>Shifts</b> (people, ÷ shift length) or <b>Hours</b> above. Actual / budgeted hours beneath.{" "}
-                  </>
-                ) : null}
-                The <b>7-Day</b> column is the running net hours over (+) / under (−) budget across the 7 days ending on the report date ({week}).
-              </p>
-              <table>
-                <thead>
-                  <tr>
-                    <th className="fac">Building</th>
-                    {SH.map((h) => (
-                      <th key={h}>{h}</th>
-                    ))}
-                    <th className="day">Day</th>
-                    <th className="day t7">7-Day</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.rows.map((row) => (
-                    <tr key={row.facilityId}>
-                      <td className="fac">{row.name}</td>
-                      {row.cells.map((c, i) =>
-                        c.notRun && !c.actual ? (
-                          <td key={i} className="dash" aria-label="Shift not run" />
-                        ) : (
-                          <td key={i} className={`v dd ${tone(c)}`} onClick={() => setPick({ section: s, facility: row.facilityId, bucket: i })}>
-                            <Val c={c} />
-                          </td>
-                        ),
-                      )}
-                      <td className={`day dd ${tone(row.day)}`} onClick={() => setPick({ section: s, facility: row.facilityId, bucket: null })}>
-                        <Val c={row.day} />
-                      </td>
-                      <td className={`day t7 ${tone(row.week)}`}>
-                        <Val c={row.week} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td className="fac">All buildings</td>
-                    {s.total.cells.map((c, i) =>
-                      c.notRun && !c.actual ? (
-                        <td key={i} className="dash" />
-                      ) : (
-                        <td key={i} className={`v dd ${tone(c)}`} onClick={() => setPick({ section: s, facility: null, bucket: i })}>
-                          <Val c={c} bold />
-                        </td>
-                      ),
-                    )}
-                    <td className={`day dd ${tone(s.total.day)}`} onClick={() => setPick({ section: s, facility: null, bucket: null })}>
-                      <Val c={s.total.day} bold />
-                    </td>
-                    <td className={`day t7 ${tone(s.total.week)}`}>
-                      <Val c={s.total.week} bold />
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </section>
-          );
-        })}
-
-        {r.sections.length > 0 && (
-          <div className="legend">
-            <span>
-              <i className="sw" style={{ background: "var(--overbg)", border: "1px solid var(--overln)" }} /> Over budget
-            </span>
-            <span>
-              <i className="sw" style={{ background: "var(--underbg)", border: "1px solid var(--underln)" }} /> Under budget
-            </span>
-            <span>
-              <i className="sw" style={{ background: "var(--blackout)" }} /> Shift not run
-            </span>
-          </div>
-        )}
-        <div className="foot">
-          <b>Notes.</b> Nurse = direct-care RN + LPN (management/desk nursing excluded). Shifts bucket by clock-in time (AM 5–11:59a, PM 12–4:59p, 6–10 evening, NOC overnight). A shift-equivalent = variance hours ÷ the building&rsquo;s shift length. Long 12–15 hr shifts book into their starting bucket, so read the <b>Day</b> column per building. Stray hours in a shift a building doesn&rsquo;t run are folded into its nearest real shift; blacked-out cells are shifts not run. Actual hours are clock-ins from Attendance on Demand; anyone still clocked in counts once they clock out. <b>Updates through the day</b> as punches arrive; the dropdown covers the last 30 days. Agency staff aren&rsquo;t included yet (they don&rsquo;t clock in to AOD). Click any cell to see who worked it.
+          ))}
         </div>
       </div>
 
-      {pick && <Detail pick={pick} date={r.date} onClose={() => setPick(null)} />}
+      {!r.sections.length && <Card className="mt-6 p-6 text-[14px] text-muted">There&rsquo;s no staffing budget for these buildings yet, so there&rsquo;s nothing to compare. Import the staffing numbers (Facilities → Import staffing) first.</Card>}
+      {r.sections.length > 0 && !r.timekeepingAvailable && <div className="mt-6 rounded-2xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No clock-ins have arrived for {longDay(r.date)} yet. Attendance on Demand punches come in every few hours; try the day before.</div>}
+
+      <div className="mt-6 space-y-6">
+        {r.sections.map((s) => {
+          const d = s.total.day;
+          const dollars = s.rate ? Math.abs(d.variance) * s.rate : null;
+          const t = tone(d);
+          return (
+            <Card key={s.jobId} className="overflow-hidden">
+              <div className="flex flex-col gap-1 px-6 pb-4 pt-5 sm:flex-row sm:items-baseline sm:justify-between">
+                <h2 className="text-[20px] font-extrabold tracking-tight">{s.title}</h2>
+                <div className="text-[14px]">
+                  <span className={cn("font-bold", TEXT[t])}>
+                    {sign(d.shiftEq)} shifts {d.shiftEq >= 0 ? "over" : "under"} budget
+                  </span>
+                  <span className="text-muted">
+                    {" "}
+                    · {sign(d.variance, 0)} h{dollars !== null ? ` · $${Math.round(dollars).toLocaleString("en-US")} at $${s.rate}/h` : ""} · {hrs(d.actual)} / {hrs(d.budget)} h
+                  </span>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] border-collapse text-[14px]">
+                  <thead>
+                    <tr className="border-y border-line text-[12px] font-medium uppercase tracking-wide text-faint">
+                      <th className="px-6 py-2.5 text-left font-medium">Building</th>
+                      {SH.map((h) => (
+                        <th key={h} className="w-[12%] py-2.5 font-medium">
+                          {h}
+                        </th>
+                      ))}
+                      <th className="w-[12%] border-l border-line py-2.5 font-medium">Day</th>
+                      <th className="w-[12%] border-l-2 border-line-strong py-2.5 font-medium">7-day</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.rows.map((row) => (
+                      <tr key={row.facilityId} className="border-b border-line/70">
+                        <td className="px-6 py-2 font-semibold text-ink">{row.name}</td>
+                        {row.cells.map((c, i) => (
+                          <Cell key={i} c={c} onClick={() => setPick({ section: s, facility: row.facilityId, bucket: i })} />
+                        ))}
+                        <Cell c={row.day} className="border-l border-line" onClick={() => setPick({ section: s, facility: row.facilityId, bucket: null })} />
+                        <Cell c={row.week} className="border-l-2 border-line-strong" />
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line-strong font-semibold">
+                      <td className="px-6 py-2 font-bold">All buildings</td>
+                      {s.total.cells.map((c, i) => (
+                        <Cell key={i} c={c} onClick={() => setPick({ section: s, facility: null, bucket: i })} />
+                      ))}
+                      <Cell c={s.total.day} className="border-l border-line" onClick={() => setPick({ section: s, facility: null, bucket: null })} />
+                      <Cell c={s.total.week} className="border-l-2 border-line-strong" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              {s.note && <p className="px-6 pt-3 text-[12px] text-faint">{s.note}</p>}
+              <p className="px-6 pb-5 pt-2 text-[12px] text-faint">7-day = net over (+) / under (−) for {week}.</p>
+            </Card>
+          );
+        })}
+      </div>
+
+      {r.sections.length > 0 && (
+        <div className="mt-5 flex flex-wrap gap-5 text-[13px] text-ink-2">
+          <span className="inline-flex items-center gap-2">
+            <i className="inline-block h-3.5 w-6 rounded bg-critical-soft ring-1 ring-critical/20" /> Over budget
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <i className="inline-block h-3.5 w-6 rounded bg-accent-soft ring-1 ring-accent/20" /> Under budget
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <i className="inline-block h-3.5 w-6 rounded bg-midnight" /> Shift not run
+          </span>
+        </div>
+      )}
+      <p className="mt-6 text-[12px] leading-relaxed text-faint">
+        How it&rsquo;s measured: Nurse = direct-care RN + LPN (desk nursing excluded). Clock-ins bucket by start time (AM 5–11:59a, PM 12–4:59p, 6–10 evening, NOC overnight); hours in a shift a building doesn&rsquo;t run fold into its nearest real shift. A shift-equivalent = over/under hours ÷ the building&rsquo;s shift length; long 12–15 h shifts book into their starting shift, so read the Day column per building. Actual hours are clock-ins from Attendance on Demand; anyone still clocked in counts once they clock out. Agency staff aren&rsquo;t included yet.
+      </p>
+
+      <Detail pick={pick} date={r.date} onClose={() => setPick(null)} />
     </div>
   );
 }
 
-function Detail({ pick, date, onClose }: { pick: Pick; date: string; onClose: () => void }) {
+function Detail({ pick, date, onClose }: { pick: Pick | null; date: string; onClose: () => void }) {
+  return (
+    <Dialog.Root open={!!pick} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-surface p-6 shadow-pop sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7">{pick && <DetailBody pick={pick} date={date} />}</Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function DetailBody({ pick, date }: { pick: Pick; date: string }) {
   const { section: s, facility, bucket } = pick;
   const rows = s.rows.filter((r) => !facility || r.facilityId === facility);
   const people: (AuditPerson & { b: string })[] = rows.flatMap((r) => r.people.filter((p) => bucket === null || p.bucket === bucket).map((p) => ({ ...p, b: r.name })));
-  people.sort((x, y) => x.bucket - y.bucket || (facility ? 0 : x.b.localeCompare(y.b)) || 0);
+  people.sort((x, y) => x.bucket - y.bucket || (facility ? 0 : x.b.localeCompare(y.b)));
   const budget = rows.reduce((a, r) => a + (bucket === null ? r.day.budget : r.cells[bucket].budget), 0);
   const total = people.reduce((a, p) => a + p.hours, 0);
   const grouped = bucket === null || !facility;
@@ -212,57 +206,61 @@ function Detail({ pick, date, onClose }: { pick: Pick; date: string; onClose: ()
   const v = total - budget;
   const title = `${facility ? rows[0]?.name : "All buildings"} · ${s.title.split(" ")[0]} · ${bucket === null ? "Whole day" : SH[bucket]}`;
   return (
-    <div className="ddov" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="ddbox">
-        <button className="ddx" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-        <h3>{title}</h3>
-        <div className="ddsub">{longDay(date)}</div>
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Role</th>
-              <th>In</th>
-              <th>Out</th>
-              <th style={{ textAlign: "right" }}>Hrs</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!people.length && (
-              <tr>
-                <td colSpan={5}>No one clocked in for this shift.</td>
-              </tr>
-            )}
-            {groups.map((g) => (
-              <Group key={g.key} label={grouped ? g.key : null} people={g.people} />
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="tot">
-              <td colSpan={4}>
-                {people.length} shift{people.length === 1 ? "" : "s"}
-              </td>
-              <td className="n">{total.toFixed(1)}</td>
-            </tr>
-            <tr>
-              <td colSpan={4} style={{ color: "var(--ink3)" }}>
-                Budget
-              </td>
-              <td className="n">{budget.toFixed(0)}</td>
-            </tr>
-            <tr>
-              <td colSpan={4}>{v >= 0 ? "Over budget" : "Under budget"}</td>
-              <td className="n" style={{ color: v > 0.25 ? "var(--over)" : v < -0.25 ? "var(--under)" : undefined }}>
-                {v >= 0 ? "+" : ""}
-                {v.toFixed(1)}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
+    <>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Dialog.Title className="text-[20px] font-semibold tracking-tight">{title}</Dialog.Title>
+          <Dialog.Description className="mt-0.5 text-[14px] text-muted">{longDay(date)}</Dialog.Description>
+        </div>
+        <Dialog.Close className="rounded-full p-1.5 text-muted hover:bg-fill" aria-label="Close">
+          <X className="size-5" />
+        </Dialog.Close>
       </div>
-    </div>
+      <table className="mt-4 w-full text-[14px]">
+        <thead>
+          <tr className="border-b border-line text-left text-[12px] font-medium uppercase tracking-wide text-faint">
+            <th className="py-2 font-medium">Name</th>
+            <th className="py-2 font-medium">Role</th>
+            <th className="py-2 font-medium">In</th>
+            <th className="py-2 font-medium">Out</th>
+            <th className="py-2 text-right font-medium">Hours</th>
+          </tr>
+        </thead>
+        <tbody>
+          {!people.length && (
+            <tr>
+              <td colSpan={5} className="py-4 text-muted">
+                No one clocked in for this shift.
+              </td>
+            </tr>
+          )}
+          {groups.map((g) => (
+            <Group key={g.key} label={grouped ? g.key : null} people={g.people} />
+          ))}
+        </tbody>
+        <tfoot className="text-[14px]">
+          <tr className="border-t-2 border-line-strong font-semibold">
+            <td colSpan={4} className="pt-3">
+              {people.length} {people.length === 1 ? "person" : "people"} clocked in
+            </td>
+            <td className="tabular pt-3 text-right">{total.toFixed(1)}</td>
+          </tr>
+          <tr className="text-muted">
+            <td colSpan={4} className="py-1">
+              Budget
+            </td>
+            <td className="tabular py-1 text-right">{budget.toFixed(0)}</td>
+          </tr>
+          <tr className="font-semibold">
+            <td colSpan={4}>{v >= 0 ? "Over budget" : "Under budget"}</td>
+            <td className={cn("tabular text-right", v > 0.25 ? "text-critical" : v < -0.25 ? "text-accent" : "")}>
+              {v >= 0 ? "+" : "−"}
+              {Math.abs(v).toFixed(1)}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </>
   );
 }
 
@@ -271,88 +269,29 @@ function Group({ label, people }: { label: string | null; people: (AuditPerson &
   return (
     <>
       {label && (
-        <tr className="grp">
-          <td colSpan={5}>{label}</td>
+        <tr>
+          <td colSpan={5} className="pb-1 pt-4 text-[12px] font-bold uppercase tracking-wide text-accent">
+            {label}
+          </td>
         </tr>
       )}
       {people.map((p, i) => (
-        <tr key={i}>
-          <td>{p.name}</td>
-          <td>{p.role}</td>
-          <td>{p.in}</td>
-          <td>{p.out}</td>
-          <td className="n">{p.hours.toFixed(2)}</td>
+        <tr key={i} className="border-b border-line/70">
+          <td className="py-2 font-medium">{p.name}</td>
+          <td className="py-2 text-ink-2">{p.role}</td>
+          <td className="tabular py-2 text-ink-2">{p.in}</td>
+          <td className="tabular py-2 text-ink-2">{p.out}</td>
+          <td className="tabular py-2 text-right">{p.hours.toFixed(2)}</td>
         </tr>
       ))}
       {label && (
         <tr>
-          <td colSpan={4} style={{ color: "var(--ink3)" }}>
+          <td colSpan={4} className="py-1.5 text-[13px] text-muted">
             Subtotal
           </td>
-          <td className="n">{sub.toFixed(1)}</td>
+          <td className="tabular py-1.5 text-right text-[13px] text-muted">{sub.toFixed(1)}</td>
         </tr>
       )}
     </>
   );
 }
-
-/** Styles from the owner's Daily Labor Audit file, scoped to .dla. */
-const CSS = `
-.dla{--paper:#fff;--ink:#161510;--ink2:#57564d;--ink3:#8c8b80;--line:#e3e2db;--rule:#c9c8bf;--over:#b32828;--under:#1f5fac;--overbg:#f8e7e6;--underbg:#e6eef9;--overln:#e6b6b3;--underln:#b7cdea;--blackout:#1c1b16;--warn:#8a5a00;--warnbg:#fbf1d9;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.dla .sheet{max-width:940px;margin:0 auto;background:var(--paper);border:1px solid var(--line);padding:36px 44px 34px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-.dla .serif,.dla h1,.dla h2{font-family:"Iowan Old Style",Georgia,"Times New Roman",serif}
-.dla .mast{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
-.dla .org{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);font-weight:600}
-.dla h1{font-size:28px;font-weight:600;letter-spacing:-.01em;margin:5px 0 4px;line-height:1.2}
-.dla .sub{font-size:13px;color:var(--ink2)}
-.dla .picker label{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);font-weight:700;margin-bottom:4px}
-.dla .picker select{font:600 15px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:9px 12px;min-width:190px;cursor:pointer}
-.dla .picker .xl{display:block;margin-top:6px;font-size:12px;font-weight:600;color:var(--ink2);text-align:right;text-decoration:underline}
-.dla .lede{font-size:13.5px;color:var(--ink2);margin:14px 0 0;line-height:1.6}
-.dla .lede b{color:var(--ink)}
-.dla .warn{font-size:12.5px;color:var(--warn);background:var(--warnbg);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin:14px 0 0}
-.dla .sec{margin:0 0 30px}
-.dla .secbar{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:6px;gap:12px;flex-wrap:wrap}
-.dla h2{font-size:20px;font-weight:600}
-.dla .secsum{font-size:14px;font-weight:600}
-.dla .secsum span{color:var(--ink3);font-weight:400}.dla .secsum.over{color:var(--over)}.dla .secsum.under{color:var(--under)}.dla .secsum.ok{color:var(--ink2)}
-.dla .note{font-size:12px;color:var(--ink3);margin:8px 0 12px}
-.dla table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.dla th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);font-weight:700;padding:6px;text-align:center;border-bottom:1.5px solid var(--rule)}
-.dla th.fac{text-align:left}.dla th.day{border-left:1px solid var(--line)}
-.dla td{padding:0;text-align:center;border-bottom:1px solid var(--line);height:44px;vertical-align:middle}
-.dla td.fac{text-align:left;font-weight:600;font-size:13.5px;padding-left:2px;color:var(--ink);width:150px}
-.dla td.v,.dla td.day{width:14%}.dla td.day{border-left:1px solid var(--line)}
-.dla td .var{display:block;font-size:15px;font-weight:700;line-height:1.05}
-.dla td .ab{display:block;font-size:11px;color:var(--ink3);margin-top:1px}
-.dla td .ab i{font-style:normal;color:var(--ink3);padding:0 2px;font-weight:600}
-.dla td .ab em{font-style:normal;font-size:9px;color:var(--ink3);margin-left:1px}
-.dla td.dash{background:var(--blackout)}
-.dla td.over{background:var(--overbg)}.dla td.over .var{color:var(--over)}
-.dla td.under{background:var(--underbg)}.dla td.under .var{color:var(--under)}
-.dla td.ok .var{color:var(--ink2)}
-.dla th.day.t7,.dla td.day.t7{border-left:2px solid var(--ink3)}
-.dla th.day.t7{color:var(--ink2)}
-.dla tfoot td{border-top:2px solid var(--rule);border-bottom:none;font-weight:700}
-.dla td.dd{cursor:pointer}.dla td.dd:hover{box-shadow:inset 0 0 0 2px var(--ink3)}
-.dla .legend{display:flex;gap:20px;font-size:12px;color:var(--ink2);margin:2px 0 0;flex-wrap:wrap}
-.dla .legend span{display:inline-flex;align-items:center;gap:7px}.dla .sw{width:22px;height:13px;display:inline-block;border-radius:2px}
-.dla .foot{font-size:11.5px;color:var(--ink3);line-height:1.65;border-top:1px solid var(--line);padding-top:14px;margin-top:20px}
-.dla .foot b{color:var(--ink2)}
-.dla .focusbar{display:flex;align-items:center;gap:8px;margin:14px 0 18px}
-.dla .focuslbl{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);font-weight:700}
-.dla .seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
-.dla .focusbtn{font:600 12.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink3);background:var(--paper);border:none;padding:6px 15px;cursor:pointer}
-.dla .focusbtn+.focusbtn{border-left:1px solid var(--rule)}
-.dla .focusbtn.on{background:var(--ink);color:var(--paper)}
-.dla .ddov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;z-index:50}
-.dla .ddbox{background:var(--paper);color:var(--ink);border-radius:12px;max-width:640px;width:100%;max-height:84vh;overflow:auto;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
-.dla .ddbox h3{font-size:17px;font-weight:700;margin-bottom:2px}
-.dla .ddbox .ddsub{font-size:12.5px;color:var(--ink3);margin-bottom:12px}
-.dla .ddbox table td,.dla .ddbox table th{height:auto;padding:6px;font-size:13px;text-align:left}
-.dla .ddbox table td.n{text-align:right}
-.dla .ddbox .grp td{background:var(--line);font-weight:700;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2)}
-.dla .ddbox .tot td{border-top:2px solid var(--rule);font-weight:700}
-.dla .ddx{float:right;border:none;background:none;font-size:22px;line-height:1;color:var(--ink3);cursor:pointer}
-@media(max-width:680px){.dla .sheet{padding:24px 16px}.dla td.fac{width:auto;font-size:12px}.dla h1{font-size:22px}}
-`;

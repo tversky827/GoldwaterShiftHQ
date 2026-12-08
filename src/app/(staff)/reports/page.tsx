@@ -14,8 +14,6 @@ import { parseDimensionFilter } from "@/server/report-filters";
 import { ExploreView } from "./explore-view";
 import { DailyView } from "./daily-view";
 import { dailyLaborReport } from "@/server/report-daily";
-import { eq } from "drizzle-orm";
-import { organizations } from "@/db/schema";
 import { reportHref, type FilterState } from "./href";
 
 const VIEWS = [
@@ -59,13 +57,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const dq = new URLSearchParams({ day: d.date });
     for (const f of dims.facilityIds ?? []) dq.append("fac", f);
     const tabState: FilterState = { preset: "this_week", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
-    const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, actor.organizationId));
-    return (
-      <div className="space-y-6">
-        <Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />
-        <DailyView r={d} orgName={org?.name ?? ""} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} />
-      </div>
-    );
+    return <DailyView r={d} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />} />;
   }
   let r;
   let a: AttendanceReport | null = null;
