@@ -1,3 +1,4 @@
+import { compareShiftTemplates, shiftOrderKey } from "@/lib/shift-order";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
@@ -67,7 +68,7 @@ export async function getFacility(db: Db, actor: Actor, facilityId: string) {
     db.select().from(units).where(eq(units.facilityId, f.id)).orderBy(asc(units.sortOrder), asc(units.name)),
     db.select({ positionId: facilityPositions.positionId }).from(facilityPositions).where(eq(facilityPositions.facilityId, f.id)),
     db.select().from(positions).where(eq(positions.organizationId, actor.organizationId)).orderBy(asc(positions.sortOrder), asc(positions.name)),
-    db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, f.id)).orderBy(asc(shiftTemplates.sortOrder), asc(shiftTemplates.startTime)),
+    db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, f.id)).then((r) => r.sort(compareShiftTemplates)),
   ]);
   const enabledIds = new Set(enabled.map((e) => e.positionId));
   return {
@@ -279,7 +280,7 @@ export async function getStaffingBudgets(db: Db, actor: Actor, facilityId: strin
     for (const r of reqs) {
       weeklyHours += r.req.requiredCount * paidHours(r.start, r.end, r.brk);
       let s = shiftsMap.get(r.shiftCode);
-      if (!s) shiftsMap.set(r.shiftCode, (s = { code: r.shiftCode, name: r.shiftName, order: r.shiftOrder, rows: new Map() }));
+      if (!s) shiftsMap.set(r.shiftCode, (s = { code: r.shiftCode, name: r.shiftName, order: shiftOrderKey({ startTime: r.start, endTime: r.end, sortOrder: r.shiftOrder }), rows: new Map() }));
       let row = s.rows.get(r.positionCode);
       if (!row) s.rows.set(r.positionCode, (row = { code: r.positionCode, name: r.positionName, order: r.positionOrder, days: [0, 0, 0, 0, 0, 0, 0] }));
       row.days[r.req.dayOfWeek] += r.req.requiredCount;

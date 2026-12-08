@@ -3,6 +3,7 @@
  * of week (optionally per unit), with effective dates. Budgets describe NEED;
  * they never contain employee assignments.
  */
+import { compareShiftTemplates } from "@/lib/shift-order";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
@@ -61,7 +62,7 @@ export async function budgetEditorData(db: Db, actor: Actor, templateId: string)
   const { t, f } = await templateWithFacility(db, actor, templateId);
   assertCan(actor, "budgets.view", { facilityId: t.facilityId });
   const [shiftsRows, posRows, unitRows, reqs] = await Promise.all([
-    db.select().from(shiftTemplates).where(and(eq(shiftTemplates.facilityId, t.facilityId), eq(shiftTemplates.isActive, true))).orderBy(asc(shiftTemplates.sortOrder)),
+    db.select().from(shiftTemplates).where(and(eq(shiftTemplates.facilityId, t.facilityId), eq(shiftTemplates.isActive, true))).then((r) => r.sort(compareShiftTemplates)),
     db.select({ p: positions }).from(facilityPositions).innerJoin(positions, eq(positions.id, facilityPositions.positionId)).where(eq(facilityPositions.facilityId, t.facilityId)).orderBy(asc(positions.sortOrder)),
     t.departmentId ? db.select().from(units).where(and(eq(units.departmentId, t.departmentId), eq(units.isActive, true))).orderBy(asc(units.sortOrder)) : Promise.resolve([]),
     db.select().from(staffingBudgetRequirements).where(eq(staffingBudgetRequirements.templateId, templateId)),

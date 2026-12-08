@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { reportHref, type FilterOptions, type FilterState } from "./href";
 
 const PRESETS = [
   { k: "this_week", l: "This week" },
@@ -17,44 +18,6 @@ const PRESETS = [
 ];
 const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-export interface FilterState {
-  preset: string;
-  from: string;
-  to: string;
-  fac: string[];
-  dept: string[];
-  job: string[];
-  dow: number[];
-  emp: { id: string; name: string } | null;
-  view: string;
-  by?: string;
-}
-
-export interface FilterOptions {
-  facilities: { id: string; code: string; name: string }[];
-  departments: string[];
-  jobs: { id: string; code: string; name: string; fills: string[] }[];
-}
-
-/** URL for a filter state (shared by links, drill-down and exports). */
-export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
-  const x = { ...s, ...patch };
-  const q = new URLSearchParams();
-  q.set("preset", x.preset);
-  if (x.preset === "custom") {
-    q.set("from", x.from);
-    q.set("to", x.to);
-  }
-  for (const v of x.fac) q.append("fac", v);
-  for (const v of x.dept) q.append("dept", v);
-  for (const v of x.job) q.append("job", v);
-  if (x.dow.length && x.dow.length < 7) q.set("dow", x.dow.join(","));
-  if (x.emp) q.set("emp", x.emp.id);
-  if (x.view && x.view !== "hours") q.set("view", x.view);
-  if (x.by && x.view === "explore") q.set("by", x.by);
-  return `/reports?${q}`;
-}
 
 export function ReportFilters({ state, options }: { state: FilterState; options: FilterOptions }) {
   const router = useRouter();
@@ -216,6 +179,38 @@ export function ExportMenu({ query, showCost = false }: { query: string; showCos
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Daily labor: one day (default yesterday) with ‹ › and buildings. */
+export function DailyControls({ day, yesterday, fac, facilities }: { day: string; yesterday: string; fac: string[]; facilities: FilterOptions["facilities"] }) {
+  const router = useRouter();
+  const href = (d: string, f = fac) => {
+    const q = new URLSearchParams({ view: "daily", day: d });
+    for (const v of f) q.append("fac", v);
+    return `/reports?${q}`;
+  };
+  const shift = (n: number) => {
+    const t = new Date(`${day}T12:00:00Z`);
+    t.setUTCDate(t.getUTCDate() + n);
+    return t.toISOString().slice(0, 10);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" aria-label="Previous day" onClick={() => router.push(href(shift(-1)))}>
+        ‹
+      </Button>
+      <Input type="date" aria-label="Day" className="h-9 w-auto" value={day} max={yesterday} onChange={(e) => e.target.value && router.push(href(e.target.value))} />
+      <Button variant="outline" size="sm" aria-label="Next day" disabled={day >= yesterday} onClick={() => router.push(href(shift(1)))}>
+        ›
+      </Button>
+      {day !== yesterday && (
+        <Button variant="quiet" size="sm" onClick={() => router.push(href(yesterday))}>
+          Yesterday
+        </Button>
+      )}
+      {facilities.length > 1 && <Pick label="Buildings" allLabel="All buildings" selected={fac} options={facilities.map((f) => ({ value: f.id, label: f.name, hint: f.code }))} onApply={(f) => router.push(href(day, f))} />}
     </div>
   );
 }

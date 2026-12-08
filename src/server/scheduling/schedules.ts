@@ -4,6 +4,7 @@
  * facility's local time. Assignments are separate rows, so budgeted need
  * and staffed coverage are never confused.
  */
+import { compareShiftTemplates, shiftOrderKey } from "@/lib/shift-order";
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import {
@@ -377,7 +378,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
   const days: string[] = [];
   for (let d = gridStart; d <= gridEnd; d = addDaysStr(d, 1)) days.push(d);
   const scheds = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), inArray(schedules.periodStart, weeks)));
-  const templates = await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, facilityId)).orderBy(asc(shiftTemplates.sortOrder));
+  const templates = (await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, facilityId))).sort(compareShiftTemplates);
   const conds = [eq(shifts.facilityId, facilityId), eq(shifts.status, "active"), gte(shifts.workDate, gridStart), lte(shifts.workDate, gridEnd)];
   if (scheds.length) conds.push(inArray(shifts.scheduleId, scheds.map((s) => s.id)));
   if (positionId) conds.push(eq(shifts.positionId, positionId));
@@ -395,7 +396,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
     const key = t?.id ?? "other";
     const day = byDay.get(s.workDate) ?? new Map();
     byDay.set(s.workDate, day);
-    const e = day.get(key) ?? { code: t?.code ?? "—", name: t?.name ?? "Shift", start: t?.startTime ?? "", required: 0, people: [], sort: t?.sortOrder ?? 99 };
+    const e = day.get(key) ?? { code: t?.code ?? "—", name: t?.name ?? "Shift", start: t?.startTime ?? "", required: 0, people: [], sort: t ? shiftOrderKey(t) : 1e12 };
     e.required += s.requiredCount;
     for (const a of assigns) if (a.shiftId === s.id) e.people.push(`${a.preferred ?? a.first} ${a.last.slice(0, 1)}.`);
     day.set(key, e);
@@ -461,7 +462,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
   assertCan(actor, "schedules.view", { facilityId });
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDaysStr(weekStart, i));
   const [schedule] = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), eq(schedules.periodStart, weekStart)));
-  const templates = await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, facilityId)).orderBy(asc(shiftTemplates.sortOrder));
+  const templates = (await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, facilityId))).sort(compareShiftTemplates);
   const [depts, unitRows, posRows] = await Promise.all([
     db.select().from(departments).where(eq(departments.facilityId, facilityId)).orderBy(asc(departments.sortOrder)),
     db.select().from(units).where(eq(units.facilityId, facilityId)),
@@ -507,7 +508,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
         }),
     });
   }
-  const sorted = [...rows.values()].sort((a, b) => (a.shiftTemplate?.sortOrder ?? 99) - (b.shiftTemplate?.sortOrder ?? 99) || a.position.sortOrder - b.position.sortOrder || (a.unitName ?? "").localeCompare(b.unitName ?? ""));
+  const sorted = [...rows.values()].sort((a, b) => (a.shiftTemplate ? shiftOrderKey(a.shiftTemplate) : 1e12) - (b.shiftTemplate ? shiftOrderKey(b.shiftTemplate) : 1e12) || a.position.sortOrder - b.position.sortOrder || (a.unitName ?? "").localeCompare(b.unitName ?? ""));
   const required = shiftRows.reduce((n, s) => n + s.requiredCount, 0);
   const filled = assigns.length;
   return { facility: f, schedule, days, rows: sorted, templates, departments: depts, positions: posRows, scheduledPositions, totals: { required, filled, open: Math.max(0, required - filled) } };

@@ -151,7 +151,7 @@ describe("exports", () => {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(["Summary", "Coverage", "Overtime", "Open shifts", "Callouts", "Clocked, not scheduled", "Scheduled, no punch", "Late and left early", "Missed punches", "Hours by job type", "Labor cost (estimate)", "About"]);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Summary", "Coverage", "Overtime", "Open shifts", "Callouts", "Clocked, not scheduled", "Scheduled, no punch", "Late and left early", "Missed punches", "Hours by job type", "Labor cost (estimate)", "By building", "Punches", "Scheduled shifts", "About"]);
     const sum = wb.getWorksheet("Summary")!;
     expect(sum.getRow(1).getCell(1).value).toBe("Facility");
     expect(sum.rowCount).toBe(1 + 11 + 1); // header + facilities + total

@@ -5,17 +5,22 @@ import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
 import { can } from "@/server/rbac/access";
 import { laborReport, type PeriodPreset } from "@/server/reports";
-import { ExportMenu, ReportFilters } from "./filters";
+import { DailyControls, ExportMenu, ReportFilters } from "./filters";
 import { HoursChart } from "./hours-chart";
 import { AttendanceViews } from "./attendance-views";
 import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
 import { EXPLORE_DIMS, exploreReport, filterOptions, type ExploreDim, type ExploreReport } from "@/server/report-explore";
 import { parseDimensionFilter } from "@/server/report-filters";
 import { ExploreView } from "./explore-view";
-import { reportHref, type FilterState } from "./filters";
+import { DailyView } from "./daily-view";
+import { dailyLaborReport } from "@/server/report-daily";
+import { Button } from "@/components/ui/button";
+import { Download } from "lucide-react";
+import { reportHref, type FilterState } from "./href";
 
 const VIEWS = [
   { key: "hours", label: "Hours & PPD" },
+  { key: "daily", label: "Daily labor" },
   { key: "explore", label: "Explore" },
   { key: "calloffs", label: "Call-offs" },
   { key: "attendance", label: "Attendance" },
@@ -44,6 +49,39 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   if (view !== "explore") delete dims.employeeId;
   const by = (sp.by === "records" || EXPLORE_DIMS.includes(sp.by as ExploreDim) ? sp.by : "facility") as ExploreDim | "records";
   const db = await getDb();
+  if (view === "daily") {
+    let d, o;
+    try {
+      o = await filterOptions(db, actor, { preset: "this_week" });
+      d = await dailyLaborReport(db, actor, { date: usp.get("day") || undefined, facilityIds: dims.facilityIds });
+    } catch (err) {
+      return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
+    }
+    const dq = new URLSearchParams({ day: d.date });
+    for (const f of dims.facilityIds ?? []) dq.append("fac", f);
+    const tabState: FilterState = { preset: "this_week", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
+    return (
+      <div className="space-y-8">
+        <PageHeader
+          eyebrow={new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
+          title="Reports"
+          subtitle="Daily labor: CNA and Nurse hours worked against the staffing budget, by building, shift and job type."
+          action={
+            can(actor, "reports.export") ? (
+              <Button asChild>
+                <a href={`/api/reports/export?format=xlsx&sheet=daily&${dq}`}>
+                  <Download /> Export to Excel
+                </a>
+              </Button>
+            ) : undefined
+          }
+        />
+        <DailyControls day={d.date} yesterday={d.yesterday} fac={dims.facilityIds ?? []} facilities={o.facilities} />
+        <Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />
+        <DailyView r={d} />
+      </div>
+    );
+  }
   let r;
   let a: AttendanceReport | null = null;
   let e: ExploreReport | null = null;
@@ -80,13 +118,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     <div className="space-y-8">
       <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={exportQuery} showCost={can(actor, "pay.view")} /> : undefined} />
       <ReportFilters state={state} options={opts} />
-      <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-line" aria-label="Report">
-        {VIEWS.filter((v) => v.key !== "cost" || can(actor, "pay.view")).map((v) => (
-          <a key={v.key} href={reportHref(state, { view: v.key, by: v.key === "explore" ? "facility" : undefined })} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
-            {v.label}
-          </a>
-        ))}
-      </nav>
+      <Tabs state={state} view={view} payView={can(actor, "pay.view")} />
 
       {view === "hours" && (
         <>
@@ -239,5 +271,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       {view === "explore" && e && <ExploreView state={state} e={e} csvQuery={exportQuery} canExport={canExport} />}
       {view !== "hours" && view !== "explore" && a && <AttendanceViews view={view} a={a} />}
     </div>
+  );
+}
+
+function Tabs({ state, view, payView }: { state: FilterState; view: ViewKey; payView: boolean }) {
+  return (
+      <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-line" aria-label="Report">
+        {VIEWS.filter((v) => v.key !== "cost" || payView).map((v) => (
+          <a key={v.key} href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : reportHref({ ...state, preset: state.preset || "this_week" }, { view: v.key, by: v.key === "explore" ? "facility" : undefined })} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
+            {v.label}
+          </a>
+        ))}
+      </nav>
   );
 }

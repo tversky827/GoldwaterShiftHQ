@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { auditCtx, getActor } from "@/server/context";
 import { errorMessage } from "@/server/errors";
-import { exportReport, SHEET_KEYS, type SheetKey } from "@/server/report-exports";
+import { exportDailyLabor, exportReport, SHEET_KEYS, type SheetKey } from "@/server/report-exports";
 import { EXPLORE_DIMS, type ExploreDim } from "@/server/report-explore";
 import { parseDimensionFilter } from "@/server/report-filters";
 import type { PeriodPreset } from "@/server/reports";
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const format = q.get("format") === "csv" ? "csv" : "xlsx";
   const sheet = SHEET_KEYS.includes(q.get("sheet") as SheetKey) ? (q.get("sheet") as SheetKey) : undefined;
   try {
-    const out = await exportReport(await getDb(), actor, await auditCtx(actor), {
+    const out = q.get("sheet") === "daily" ? await exportDailyLabor(await getDb(), actor, await auditCtx(actor), { format, date: q.get("day") || undefined, facilityIds: parseDimensionFilter(q).facilityIds }) : await exportReport(await getDb(), actor, await auditCtx(actor), {
       format,
       sheet,
       filter: { preset: (q.get("preset") as PeriodPreset) ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, ...parseDimensionFilter(q) },

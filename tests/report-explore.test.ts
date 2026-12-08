@@ -107,3 +107,27 @@ describe("explore and drill-down", () => {
     expect(text.split("\n").filter((l) => l.trim()).length).toBe(4); // header + 3 punches
   });
 });
+
+describe("daily labor", () => {
+  it("shows a day's worked hours by building, shift and job type against the budget", async () => {
+    const { dailyLaborReport } = await import("@/server/report-daily");
+    const r = await dailyLaborReport(db, corp, { date: addDaysStr(W, 1), facilityIds: [mgr.id] });
+    const f = r.facilities[0];
+    expect(f.id).toBe(mgr.id);
+    const rn = f.rows.find((x) => x.job === "RN" && x.shift === "Day")!;
+    expect(rn.workedHours).toBe(8);
+    expect(rn.workedPeople).toBe(1);
+    expect(rn.budgetHours).toBe(rn.budgetPeople * 8);
+    expect(rn.variance).toBe(8 - rn.budgetHours);
+    expect(f.totals.workedHours).toBe(8);
+    expect(f.totals.budgetHours).toBeGreaterThan(0);
+    // AM comes before Evening and Night.
+    const shiftsInOrder = [...new Set(f.rows.map((x) => x.shift))];
+    expect(shiftsInOrder.indexOf("Day")).toBeLessThan(shiftsInOrder.indexOf("Night"));
+    // A dietary punch isn't a scheduled job type, so it's left out.
+    const diet = await dailyLaborReport(db, corp, { date: addDaysStr(W, 3), facilityIds: [mgr.id] });
+    expect(diet.facilities[0]?.totals.workedHours ?? 0).toBe(0);
+    // Facility admins only see their own building.
+    await expect(dailyLaborReport(db, admin, { date: addDaysStr(W, 1), facilityIds: [other.id] })).rejects.toThrow();
+  });
+});
