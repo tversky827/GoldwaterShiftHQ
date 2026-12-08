@@ -108,26 +108,40 @@ describe("explore and drill-down", () => {
   });
 });
 
-describe("daily labor", () => {
-  it("shows a day's worked hours by building, shift and job type against the budget", async () => {
-    const { dailyLaborReport } = await import("@/server/report-daily");
+describe("daily labor audit", () => {
+  it("shows actual vs budget by building and shift, per job type, with a 7-day column and who worked", async () => {
+    const { dailyLaborReport, bucketForTemplate, bucketForTime } = await import("@/server/report-daily");
     const r = await dailyLaborReport(db, corp, { date: addDaysStr(W, 1), facilityIds: [mgr.id] });
-    const f = r.facilities[0];
-    expect(f.id).toBe(mgr.id);
-    const rn = f.rows.find((x) => x.job === "RN" && x.shift === "Day")!;
-    expect(rn.workedHours).toBe(8);
-    expect(rn.workedPeople).toBe(1);
-    expect(rn.budgetHours).toBe(rn.budgetPeople * 8);
-    expect(rn.variance).toBe(8 - rn.budgetHours);
-    expect(f.totals.workedHours).toBe(8);
-    expect(f.totals.budgetHours).toBeGreaterThan(0);
-    // AM comes before Evening and Night.
-    const shiftsInOrder = [...new Set(f.rows.map((x) => x.shift))];
-    expect(shiftsInOrder.indexOf("Day")).toBeLessThan(shiftsInOrder.indexOf("Night"));
+    const rn = r.sections.find((s) => s.jobId === rnId)!;
+    expect(rn.title).toMatch(/^RNs/);
+    const row = rn.rows[0];
+    expect(row.facilityId).toBe(mgr.id);
+    const am = row.cells[0];
+    expect(am.actual).toBe(8);
+    expect(am.length).toBe(8);
+    expect(am.variance).toBe(8 - am.budget);
+    expect(am.shiftEq).toBeCloseTo(am.variance / 8, 2);
+    expect(row.day.actual).toBe(8);
+    expect(row.people).toEqual([expect.objectContaining({ bucket: 0, role: "RN", hours: 8 })]);
+    // The 7-day window ends on the report date.
+    expect(r.weekFrom).toBe(addDaysStr(W, -5));
+    const r2 = await dailyLaborReport(db, corp, { date: addDaysStr(W, 2), facilityIds: [mgr.id] });
+    const rnWeek = r2.sections.find((s) => s.jobId === rnId)!.rows[0].week;
+    expect(rnWeek.actual).toBe(8);
+    const cna = r2.sections.find((s) => s.jobId === cnaId)!.rows[0];
+    expect(cna.day.actual).toBe(7.5);
     // A dietary punch isn't a scheduled job type, so it's left out.
     const diet = await dailyLaborReport(db, corp, { date: addDaysStr(W, 3), facilityIds: [mgr.id] });
-    expect(diet.facilities[0]?.totals.workedHours ?? 0).toBe(0);
+    expect(diet.sections.reduce((a, s) => a + s.total.day.actual, 0)).toBe(0);
     // Facility admins only see their own building.
     await expect(dailyLaborReport(db, admin, { date: addDaysStr(W, 1), facilityIds: [other.id] })).rejects.toThrow();
+    // Shift buckets (Goldwater names and times).
+    expect(bucketForTemplate({ code: "AM", name: "AM", startTime: "06:00", endTime: "18:00" })).toBe(0);
+    expect(bucketForTemplate({ code: "610", name: "6-10", startTime: "18:00", endTime: "22:00" })).toBe(2);
+    expect(bucketForTemplate({ code: "NOC", name: "NOC", startTime: "18:00", endTime: "06:00" })).toBe(3);
+    expect(bucketForTemplate({ code: "S2", name: "Second", startTime: "13:00", endTime: "21:00" })).toBe(1);
+    expect(bucketForTime(17 * 60 + 55, 4)).toBe(2);
+    expect(bucketForTime(17 * 60 + 55, 12)).toBe(3);
+    expect(bucketForTime(5 * 60 + 47, 12)).toBe(0);
   });
 });

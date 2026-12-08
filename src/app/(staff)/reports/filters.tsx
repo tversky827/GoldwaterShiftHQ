@@ -183,34 +183,3 @@ export function ExportMenu({ query, showCost = false }: { query: string; showCos
   );
 }
 
-/** Daily labor: one day (default yesterday) with ‹ › and buildings. */
-export function DailyControls({ day, yesterday, fac, facilities }: { day: string; yesterday: string; fac: string[]; facilities: FilterOptions["facilities"] }) {
-  const router = useRouter();
-  const href = (d: string, f = fac) => {
-    const q = new URLSearchParams({ view: "daily", day: d });
-    for (const v of f) q.append("fac", v);
-    return `/reports?${q}`;
-  };
-  const shift = (n: number) => {
-    const t = new Date(`${day}T12:00:00Z`);
-    t.setUTCDate(t.getUTCDate() + n);
-    return t.toISOString().slice(0, 10);
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" aria-label="Previous day" onClick={() => router.push(href(shift(-1)))}>
-        ‹
-      </Button>
-      <Input type="date" aria-label="Day" className="h-9 w-auto" value={day} max={yesterday} onChange={(e) => e.target.value && router.push(href(e.target.value))} />
-      <Button variant="outline" size="sm" aria-label="Next day" disabled={day >= yesterday} onClick={() => router.push(href(shift(1)))}>
-        ›
-      </Button>
-      {day !== yesterday && (
-        <Button variant="quiet" size="sm" onClick={() => router.push(href(yesterday))}>
-          Yesterday
-        </Button>
-      )}
-      {facilities.length > 1 && <Pick label="Buildings" allLabel="All buildings" selected={fac} options={facilities.map((f) => ({ value: f.id, label: f.name, hint: f.code }))} onApply={(f) => router.push(href(day, f))} />}
-    </div>
-  );
-}

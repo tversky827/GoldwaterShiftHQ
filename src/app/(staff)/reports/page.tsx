@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
 import { can } from "@/server/rbac/access";
 import { laborReport, type PeriodPreset } from "@/server/reports";
-import { DailyControls, ExportMenu, ReportFilters } from "./filters";
+import { ExportMenu, ReportFilters } from "./filters";
 import { HoursChart } from "./hours-chart";
 import { AttendanceViews } from "./attendance-views";
 import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
@@ -14,8 +14,8 @@ import { parseDimensionFilter } from "@/server/report-filters";
 import { ExploreView } from "./explore-view";
 import { DailyView } from "./daily-view";
 import { dailyLaborReport } from "@/server/report-daily";
-import { Button } from "@/components/ui/button";
-import { Download } from "lucide-react";
+import { eq } from "drizzle-orm";
+import { organizations } from "@/db/schema";
 import { reportHref, type FilterState } from "./href";
 
 const VIEWS = [
@@ -50,9 +50,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const by = (sp.by === "records" || EXPLORE_DIMS.includes(sp.by as ExploreDim) ? sp.by : "facility") as ExploreDim | "records";
   const db = await getDb();
   if (view === "daily") {
-    let d, o;
+    let d;
     try {
-      o = await filterOptions(db, actor, { preset: "this_week" });
       d = await dailyLaborReport(db, actor, { date: usp.get("day") || undefined, facilityIds: dims.facilityIds });
     } catch (err) {
       return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
@@ -60,25 +59,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const dq = new URLSearchParams({ day: d.date });
     for (const f of dims.facilityIds ?? []) dq.append("fac", f);
     const tabState: FilterState = { preset: "this_week", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
+    const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, actor.organizationId));
     return (
-      <div className="space-y-8">
-        <PageHeader
-          eyebrow={new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
-          title="Reports"
-          subtitle="Daily labor: CNA and Nurse hours worked against the staffing budget, by building, shift and job type."
-          action={
-            can(actor, "reports.export") ? (
-              <Button asChild>
-                <a href={`/api/reports/export?format=xlsx&sheet=daily&${dq}`}>
-                  <Download /> Export to Excel
-                </a>
-              </Button>
-            ) : undefined
-          }
-        />
-        <DailyControls day={d.date} yesterday={d.yesterday} fac={dims.facilityIds ?? []} facilities={o.facilities} />
+      <div className="space-y-6">
         <Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />
-        <DailyView r={d} />
+        <DailyView r={d} orgName={org?.name ?? ""} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} />
       </div>
     );
   }
