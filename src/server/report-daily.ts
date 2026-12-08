@@ -121,7 +121,7 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
     .select({ facilityId: staffingBudgetTemplates.facilityId, from: staffingBudgetTemplates.effectiveFrom, to: staffingBudgetTemplates.effectiveTo, positionId: staffingBudgetRequirements.positionId, shiftId: staffingBudgetRequirements.shiftTemplateId, dow: staffingBudgetRequirements.dayOfWeek, count: staffingBudgetRequirements.requiredCount })
     .from(staffingBudgetRequirements)
     .innerJoin(staffingBudgetTemplates, eq(staffingBudgetTemplates.id, staffingBudgetRequirements.templateId))
-    .where(and(inArray(staffingBudgetTemplates.facilityId, ids), eq(staffingBudgetTemplates.isActive, true), lte(staffingBudgetTemplates.effectiveFrom, to), or(isNull(staffingBudgetTemplates.effectiveTo), gte(staffingBudgetTemplates.effectiveTo, from))));
+    .where(and(inArray(staffingBudgetTemplates.facilityId, ids), eq(staffingBudgetTemplates.isActive, true), or(isNull(staffingBudgetTemplates.effectiveTo), gte(staffingBudgetTemplates.effectiveTo, from))));
   const tpls = await db.select().from(shiftTemplates).where(inArray(shiftTemplates.facilityId, ids));
   const tplById = new Map(tpls.map((t) => [t.id, { ...t, bucket: bucketForTemplate(t), hours: paidHours(t.startTime, t.endTime, t.unpaidBreakMinutes) }]));
   const groupsByFac = new Map<string, Set<string>>();
@@ -136,10 +136,16 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
 
   const raw: Raw = new Map();
   const get = (k: string) => raw.get(k) ?? raw.set(k, { actual: [0, 0, 0, 0], budget: [0, 0, 0, 0], length: [0, 0, 0, 0], people: [] }).get(k)!;
+  // Days before a building's first budget use that first budget: the budget is a standing weekly
+  // template, so a recent (re-)import must not leave the earlier days of the 7-day window at 0.
+  const firstFrom = new Map<string, string>();
+  for (const b of budget) if (!firstFrom.has(b.facilityId) || b.from < firstFrom.get(b.facilityId)!) firstFrom.set(b.facilityId, b.from);
   for (let d = from; d <= to; d = addDaysStr(d, 1)) {
     const dow = dayOfWeek(d);
     for (const b of budget) {
-      if (b.count <= 0 || b.dow !== dow || b.from > d || (b.to && b.to < d)) continue;
+      const first = firstFrom.get(b.facilityId)!;
+      const inForce = d < first ? b.from === first : b.from <= d && (!b.to || b.to >= d);
+      if (b.count <= 0 || b.dow !== dow || !inForce) continue;
       const t = tplById.get(b.shiftId);
       if (!t) continue;
       const x = get(`${d}|${b.facilityId}|${b.positionId}`);

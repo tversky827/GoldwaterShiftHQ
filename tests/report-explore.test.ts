@@ -109,6 +109,20 @@ describe("explore and drill-down", () => {
 });
 
 describe("daily labor audit", () => {
+  it("7-day budget covers all seven days, even before the building's budget start date", async () => {
+    const { dailyLaborReport } = await import("@/server/report-daily");
+    const weekBudget = async (date: string) => {
+      const r = await dailyLaborReport(db, corp, { date, facilityIds: [mgr.id] });
+      const days = await Promise.all(Array.from({ length: 7 }, (_, i) => dailyLaborReport(db, corp, { date: addDaysStr(date, -i), facilityIds: [mgr.id] })));
+      return { week: r.sections.map((s) => s.rows[0].week.budget), sumOfDays: r.sections.map((s) => s.rows[0] && days.reduce((a, d) => a + d.sections.find((x) => x.jobId === s.jobId)!.rows[0].day.budget, 0)) };
+    };
+    const inForce = await weekBudget(addDaysStr(W, 1));
+    expect(inForce.week).toEqual(inForce.sumOfDays);
+    // The demo budget starts 2026-01-01; the window ending 2026-01-02 has 5 days before it.
+    const early = await weekBudget("2026-01-02");
+    expect(early.week).toEqual(inForce.week);
+  });
+
   it("shows actual vs budget by building and shift, per job type, with a 7-day column and who worked", async () => {
     const { dailyLaborReport, bucketForTemplate, bucketForTime } = await import("@/server/report-daily");
     const r = await dailyLaborReport(db, corp, { date: addDaysStr(W, 1), facilityIds: [mgr.id] });
