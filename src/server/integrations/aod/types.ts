@@ -23,6 +23,8 @@ export interface AttendanceRecord {
   facility?: string;
   /** Job worked (from the AOD work group), e.g. "CNA". */
   jobTitle?: string;
+  /** Department worked (from the AOD work group), e.g. "Nursing". */
+  department?: string;
   workDate: string; // YYYY-MM-DD
   punchIn?: string; // ISO
   punchOut?: string; // ISO

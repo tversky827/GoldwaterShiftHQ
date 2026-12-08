@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/context";
 import { addDaysStr } from "@/lib/tz";
 import { assignEmployee, decideApproval, unassign } from "@/server/scheduling/assignments";
-import { decideExtraShift, requestExtraShift } from "@/server/scheduling/extra-shifts";
-import { addManualShift, adjustRequired, copyWeek, ensureMonth, ensureWeek, publishMonth, publishWeek } from "@/server/scheduling/schedules";
+import { decideExtraShift, requestExtraOpening, requestExtraShift } from "@/server/scheduling/extra-shifts";
+import { addManualShift, adjustRequired, copyWeek, ensureMonth, ensureWeek, NeedsApprovalError, publishMonth, publishWeek } from "@/server/scheduling/schedules";
 
 export interface BoardResult {
   ok: boolean;
@@ -13,6 +13,8 @@ export interface BoardResult {
   message: string;
   results?: { name: string; outcome: string; message: string; overridable: boolean }[];
   hours?: { projected: number; after: number; threshold: number | null };
+  /** Going over the staffing budget: "request" = send for approval; "reason" = approver must give a reason. */
+  needs?: "request" | "reason";
 }
 
 const done = (r: Awaited<ReturnType<typeof runAction>>): BoardResult => (r.ok ? { ok: true, message: r.message ?? "Done." } : { ok: false, message: r.error });
@@ -52,10 +54,25 @@ export async function unassignAction(assignmentId: string): Promise<BoardResult>
   return done(r);
 }
 
-export async function adjustOpeningsAction(shiftId: string, delta: number): Promise<BoardResult> {
+export async function adjustOpeningsAction(shiftId: string, delta: number, reason?: string, note?: string): Promise<BoardResult> {
+  let needs: BoardResult["needs"];
   const r = await runAction(async ({ db, actor, audit }) => {
-    await adjustRequired(db, actor, audit, shiftId, delta);
-    return { ok: true, message: delta > 0 ? "Opening added." : "Opening removed." };
+    try {
+      await adjustRequired(db, actor, audit, shiftId, delta, reason ? { reason, note } : undefined);
+    } catch (e) {
+      if (e instanceof NeedsApprovalError) needs = e.kind;
+      throw e;
+    }
+    return { ok: true, message: delta > 0 ? (reason ? "Opening added and approved. The reason is on record." : "Opening added.") : "Opening removed." };
+  });
+  revalidatePath("/schedule");
+  return needs ? { ok: false, needs, message: r.ok ? "" : r.error } : done(r);
+}
+
+export async function requestOpeningAction(shiftId: string, count: number, reason: string, note: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    await requestExtraOpening(db, actor, audit, { shiftId, count, reason, note });
+    return { ok: true, message: "Request sent. A regional director or corporate admin will review it." };
   });
   revalidatePath("/schedule");
   return done(r);
@@ -104,10 +121,10 @@ export async function decideApprovalAction(requestId: string, approve: boolean, 
   return done(r);
 }
 
-export async function addShiftAction(scheduleId: string, shiftTemplateId: string, positionId: string, date: string, count: number): Promise<BoardResult> {
+export async function addShiftAction(scheduleId: string, shiftTemplateId: string, positionId: string, date: string, count: number, reason: string, note: string): Promise<BoardResult> {
   const r = await runAction(async ({ db, actor, audit }) => {
-    await addManualShift(db, actor, audit, { scheduleId, shiftTemplateId, positionId, date, count });
-    return { ok: true, message: "Shift added." };
+    await addManualShift(db, actor, audit, { scheduleId, shiftTemplateId, positionId, date, count, reason, note });
+    return { ok: true, message: "Shift added and approved. The reason is on record." };
   });
   revalidatePath("/schedule");
   return done(r);

@@ -7,6 +7,7 @@
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import {
+  approvalRequests,
   departments,
   employeeAvailability,
   employeeCredentials,
@@ -117,10 +118,12 @@ export async function ensureWeek(db: Db, actor: Actor, ctx: AuditContext, facili
               createdBy: actor.userId,
             }).onConflictDoNothing();
             created++;
-          } else if (existingShift.requiredCount !== r.requiredCount) {
+          } else if (existingShift.requiredCount !== r.requiredCount + existingShift.extraApproved) {
+            // Openings approved above the budget stay; everything else follows the budget.
+            const target = r.requiredCount + existingShift.extraApproved;
             const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, existingShift.id), eq(shiftAssignments.status, "assigned")));
-            if (r.requiredCount >= n) {
-              await tx.update(shifts).set({ requiredCount: r.requiredCount }).where(eq(shifts.id, existingShift.id));
+            if (target >= n) {
+              await tx.update(shifts).set({ requiredCount: target }).where(eq(shifts.id, existingShift.id));
               updated++;
             } else flagged.push(existingShift.id);
           }
@@ -132,22 +135,75 @@ export async function ensureWeek(db: Db, actor: Actor, ctx: AuditContext, facili
   return { schedule, created, updated, flagged };
 }
 
-export async function adjustRequired(db: Db, actor: Actor, ctx: AuditContext, shiftId: string, delta: number) {
+/** The most a shift may hold without a new approval: its budgeted openings plus approved extras. */
+export async function shiftCap(db: Db, s: { budgetRequirementId: string | null; extraApproved: number }) {
+  let budget = 0;
+  if (s.budgetRequirementId) {
+    const [r] = await db.select({ n: staffingBudgetRequirements.requiredCount }).from(staffingBudgetRequirements).where(eq(staffingBudgetRequirements.id, s.budgetRequirementId));
+    budget = r?.n ?? 0;
+  }
+  return { budget, cap: budget + s.extraApproved };
+}
+
+export class NeedsApprovalError extends AppError {
+  constructor(message: string, public kind: "request" | "reason") {
+    super(message, "NEEDS_APPROVAL", 409);
+  }
+}
+
+/**
+ * Owner rule (2026-12-08): nobody goes over a shift's staffing budget without an approval.
+ * Up to the budget (e.g. restoring an opening that was removed) is always fine. Above it:
+ * schedulers send a request ("Request one more"); people who approve extras (Regional
+ * Directors, Corporate) must give a reason, and their decision is recorded as an approval.
+ */
+export async function adjustRequired(db: Db, actor: Actor, ctx: AuditContext, shiftId: string, delta: number, extra?: { reason: string; note?: string }) {
   const [s] = await db.select().from(shifts).where(eq(shifts.id, shiftId));
   if (!s) throw new NotFoundError("Shift");
   await facilityFor(db, actor, s.facilityId);
   assertCan(actor, "schedules.manage", { facilityId: s.facilityId, departmentId: s.departmentId ?? undefined });
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, shiftId), eq(shiftAssignments.status, "assigned")));
-  // Owner rule (2026-11-30): schedulers fill the budget; more openings need approval.
-  if (delta > 0 && !can(actor, "shifts.add_extra", { facilityId: s.facilityId })) throw new AppError("Adding openings beyond the staffing budget needs approval. Use “Request an extra shift”.", "FORBIDDEN", 403);
   const next = s.requiredCount + delta;
   if (next < n) throw new AppError("Remove an assigned employee first. Openings can't go below the number already assigned.");
   if (next < 0 || next > 99) throw new AppError("That's outside the allowed range.");
+  const { budget, cap } = await shiftCap(db, s);
+  let extraApproved = s.extraApproved;
+  let approval: { reason: string; note: string } | null = null;
+  if (delta > 0 && next > cap) {
+    if (!can(actor, "shifts.add_extra", { facilityId: s.facilityId }))
+      throw new NeedsApprovalError(`This shift is at its staffing budget (${cap}). Adding another person needs approval: send a request.`, "request");
+    if (!extra || !(extra.reason in EXTRA_REASON_KEYS)) throw new NeedsApprovalError("This goes over the staffing budget. Choose a reason so the approval is on record.", "reason");
+    const note = (extra.note ?? "").trim();
+    if (extra.reason === "other" && note.length < 5) throw new AppError("Please describe why this opening is needed (at least 5 characters).");
+    approval = { reason: extra.reason, note };
+    extraApproved = next - budget;
+  } else if (delta < 0) {
+    // Removing an approved extra opening uses up that approval.
+    extraApproved = Math.max(0, Math.min(s.extraApproved, next - budget));
+  }
   await db.transaction(async (tx) => {
-    await tx.update(shifts).set({ requiredCount: next, updatedBy: actor.userId }).where(eq(shifts.id, shiftId));
-    await audit(tx, ctx, { action: "shift.openings_changed", entityType: "shift", entityId: shiftId, facilityId: s.facilityId, before: { requiredCount: s.requiredCount }, after: { requiredCount: next } });
+    await tx.update(shifts).set({ requiredCount: next, extraApproved, updatedBy: actor.userId }).where(eq(shifts.id, shiftId));
+    let requestId: string | null = null;
+    if (approval) {
+      const [row] = await tx
+        .insert(approvalRequests)
+        .values({ workflowType: "extra_shift", facilityId: s.facilityId, subjectType: "schedule", subjectId: s.scheduleId ?? s.id, requestedBy: actor.userId, status: "approved", decidedBy: actor.userId, decidedAt: new Date(), decisionReason: approval.note || null, payload: { scheduleId: s.scheduleId, shiftId: s.id, shiftTemplateId: s.shiftTemplateId, positionId: s.positionId, date: s.workDate, count: next - s.requiredCount, reason: approval.reason, note: approval.note } })
+        .returning();
+      requestId = row.id;
+    }
+    await audit(tx, ctx, {
+      action: approval ? "shift.extra_opening_approved" : "shift.openings_changed",
+      entityType: "shift",
+      entityId: shiftId,
+      facilityId: s.facilityId,
+      before: { requiredCount: s.requiredCount, extraApproved: s.extraApproved },
+      after: { requiredCount: next, extraApproved, budget, approvalRequestId: requestId },
+      reason: approval ? [EXTRA_REASON_KEYS[approval.reason as keyof typeof EXTRA_REASON_KEYS], approval.note].filter(Boolean).join(": ") : null,
+    });
   });
 }
+
+export const EXTRA_REASON_KEYS = { transport: "Transport", one_to_one: "1:1 patient", other: "Other" } as const;
 
 export interface ManualShiftInput { scheduleId: string; shiftTemplateId: string; positionId: string; date: string; count: number; notes?: string }
 
@@ -167,7 +223,7 @@ export async function insertManualShift(db: Db, ctx: AuditContext, userId: strin
   return db.transaction(async (tx) => {
     const [s] = await tx
       .insert(shifts)
-      .values({ scheduleId: sch.id, facilityId: f.id, positionId: input.positionId, shiftTemplateId: st.id, workDate: input.date, startsAt, endsAt, paidHours: String(paidHours(st.startTime, st.endTime, st.unpaidBreakMinutes)), requiredCount: input.count, source: "manual", notes: input.notes ?? null, createdBy: userId })
+      .values({ scheduleId: sch.id, facilityId: f.id, positionId: input.positionId, shiftTemplateId: st.id, workDate: input.date, startsAt, endsAt, paidHours: String(paidHours(st.startTime, st.endTime, st.unpaidBreakMinutes)), requiredCount: input.count, extraApproved: input.count, source: "manual", notes: input.notes ?? null, createdBy: userId })
       .returning();
     await audit(tx, ctx, { action: "shift.added", entityType: "shift", entityId: s.id, facilityId: f.id, after: { date: input.date, count: input.count, ...extraAudit } });
     return s;
@@ -175,12 +231,18 @@ export async function insertManualShift(db: Db, ctx: AuditContext, userId: strin
 }
 
 /** Adds a need that isn't in the budget. Only for people allowed to add extra shifts; others request one. */
-export async function addManualShift(db: Db, actor: Actor, ctx: AuditContext, input: ManualShiftInput) {
+export async function addManualShift(db: Db, actor: Actor, ctx: AuditContext, input: ManualShiftInput & { reason?: string; note?: string }) {
   const [sch] = await db.select().from(schedules).where(eq(schedules.id, input.scheduleId));
   if (!sch) throw new NotFoundError("Schedule");
   const f = await facilityFor(db, actor, sch.facilityId);
   if (!can(actor, "shifts.add_extra", { facilityId: f.id })) throw new AppError("Shifts beyond the staffing budget need approval. Use “Request an extra shift”.", "FORBIDDEN", 403);
-  return insertManualShift(db, ctx, actor.userId, input);
+  if (!input.reason || !(input.reason in EXTRA_REASON_KEYS)) throw new AppError("Choose a reason for this extra shift so the approval is on record.");
+  const note = (input.note ?? "").trim();
+  if (input.reason === "other" && note.length < 5) throw new AppError("Please describe why this shift is needed (at least 5 characters).");
+  const shift = await insertManualShift(db, ctx, actor.userId, { ...input, notes: [EXTRA_REASON_KEYS[input.reason as keyof typeof EXTRA_REASON_KEYS], note].filter(Boolean).join(": ") }, { selfApproved: true, reason: input.reason });
+  // Recorded as an approval the approver gave themselves, so every extra has a reason on file.
+  await db.insert(approvalRequests).values({ workflowType: "extra_shift", facilityId: f.id, subjectType: "schedule", subjectId: sch.id, requestedBy: actor.userId, status: "approved", decidedBy: actor.userId, decidedAt: new Date(), decisionReason: note || null, payload: { scheduleId: sch.id, shiftTemplateId: input.shiftTemplateId, positionId: input.positionId, date: input.date, count: input.count, reason: input.reason, note, createdShiftId: shift.id } });
+  return shift;
 }
 
 /**

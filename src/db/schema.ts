@@ -576,6 +576,8 @@ export const shifts = pgTable(
     endsAt: ts().notNull(),
     paidHours: numeric({ precision: 5, scale: 2 }).notNull(),
     requiredCount: integer().notNull(),
+    /** Openings approved above the staffing budget (a manual shift is entirely approved extra). */
+    extraApproved: integer().notNull().default(0),
     source: shiftSource().notNull().default("budget"),
     budgetRequirementId: uuid().references(() => staffingBudgetRequirements.id),
     status: shiftStatus().notNull().default("active"),
@@ -878,6 +880,8 @@ export const timekeepingRecords = pgTable(
     externalFacility: text(),
     /** Job worked, from the AOD work group (e.g. "CNA"); used to split nursing hours. */
     externalJob: text(),
+    /** Department worked, from the AOD work group (e.g. "Nursing"). */
+    externalDepartment: text(),
     workDate: date().notNull(),
     punchIn: ts(),
     punchOut: ts(),

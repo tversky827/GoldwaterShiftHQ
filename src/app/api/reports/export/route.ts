@@ -3,9 +3,11 @@ import { getDb } from "@/db";
 import { auditCtx, getActor } from "@/server/context";
 import { errorMessage } from "@/server/errors";
 import { exportReport, SHEET_KEYS, type SheetKey } from "@/server/report-exports";
+import { EXPLORE_DIMS, type ExploreDim } from "@/server/report-explore";
+import { parseDimensionFilter } from "@/server/report-filters";
 import type { PeriodPreset } from "@/server/reports";
 
-/** GET /api/reports/export?format=xlsx|csv&sheet=summary&preset=last_week&from=&to=&facilityId= */
+/** GET /api/reports/export?format=xlsx|csv&sheet=summary&preset=last_week&from=&to=&fac=&dept=&job=&dow=&emp=&by= */
 export async function GET(req: Request) {
   const actor = await getActor();
   if (!actor) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
@@ -16,7 +18,8 @@ export async function GET(req: Request) {
     const out = await exportReport(await getDb(), actor, await auditCtx(actor), {
       format,
       sheet,
-      filter: { preset: (q.get("preset") as PeriodPreset) ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, facilityId: q.get("facilityId") || undefined },
+      filter: { preset: (q.get("preset") as PeriodPreset) ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, ...parseDimensionFilter(q) },
+      by: EXPLORE_DIMS.includes(q.get("by") as ExploreDim) ? (q.get("by") as ExploreDim) : undefined,
     });
     return new NextResponse(typeof out.body === "string" ? out.body : new Uint8Array(out.body), {
       headers: { "Content-Type": out.contentType, "Content-Disposition": `attachment; filename="${out.filename}"`, "Cache-Control": "no-store" },

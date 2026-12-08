@@ -128,6 +128,7 @@ export async function syncAodTimekeeping(
             facilityId: r.facility ? (facByName.get(r.facility.toLowerCase()) ?? null) : null,
             externalFacility: r.facility ?? null,
             externalJob: r.jobTitle ?? null,
+            externalDepartment: r.department ?? null,
             workDate: r.workDate,
             punchIn: r.punchIn ? new Date(r.punchIn) : null,
             punchOut: r.punchOut ? new Date(r.punchOut) : null,

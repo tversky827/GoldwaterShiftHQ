@@ -15,6 +15,7 @@ import {
   decideApprovalAction,
   decideExtraShiftAction,
   requestExtraShiftAction,
+  requestOpeningAction,
   generateWeekAction,
   publishAction,
   repeatWeekAction,
@@ -32,7 +33,7 @@ interface RosterEntry {
   hours: { scheduled: number; actual: number; projected: number; otherFacilities: number };
   overtimeRisk: "over" | "near" | null; unavailableDays: number[]; maxWeeklyHours: string | null;
 }
-interface ExtraRequest { id: string; status: string; date: string; count: number; shift: string; position: string; reason: string; note: string; requestedBy: string; decisionReason: string | null }
+interface ExtraRequest { id: string; status: string; date: string; count: number; shift: string; position: string; reason: string; note: string; requestedBy: string; decisionReason: string | null; moreOnShift?: boolean; selfApproved?: boolean }
 interface Approval { id: string; employee: string; startsAt: string; position: string; requestedBy: string; reasons: string[] }
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -76,6 +77,12 @@ export function ScheduleBoard(props: {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [review, setReview] = useState<{ shiftId: string; employeeId: string; result: BoardResult } | null>(null);
+  const [overBudget, setOverBudget] = useState<{ shiftId: string; label: string; mode: "request" | "reason"; message: string } | null>(null);
+  const addOpening = (shiftId: string, label: string) =>
+    run(
+      () => adjustOpeningsAction(shiftId, 1),
+      (r) => (r.needs ? setOverBudget({ shiftId, label, mode: r.needs, message: r.message }) : setToast({ ok: r.ok, text: r.message })),
+    );
   const [q, setQ] = useState("");
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -301,11 +308,9 @@ export function ScheduleBoard(props: {
                                           <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Remove an opening" onClick={(e) => (e.stopPropagation(), run(() => adjustOpeningsAction(c.shiftId, -1)))}>
                                             <Minus className="size-3" />
                                           </button>
-                                          {props.permissions.addExtra && (
-                                            <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Add an opening" onClick={(e) => (e.stopPropagation(), run(() => adjustOpeningsAction(c.shiftId, 1)))}>
-                                              <Plus className="size-3" />
-                                            </button>
-                                          )}
+                                          <button className="rounded p-0.5 text-faint hover:bg-fill hover:text-ink" aria-label="Add an opening" title={props.permissions.addExtra ? "Add an opening (over budget needs a reason)" : "Add an opening (over budget needs approval)"} onClick={(e) => (e.stopPropagation(), addOpening(c.shiftId, `${r.positionCode} · ${r.shiftName} · ${dayLabel(props.days[i]).dow} ${dayLabel(props.days[i]).num}`))}>
+                                            <Plus className="size-3" />
+                                          </button>
                                         </span>
                                       )}
                                     </div>
@@ -347,7 +352,7 @@ export function ScheduleBoard(props: {
                 templates={props.templates}
                 positions={props.positions.filter((p) => !props.filters.pos || p.id === props.filters.pos)}
                 days={props.days}
-                onAdd={(t, p, d, n, reason, note) => run(() => (props.permissions.addExtra ? addShiftAction(props.schedule!.id, t, p, d, n) : requestExtraShiftAction(props.schedule!.id, t, p, d, n, reason, note)))}
+                onAdd={(t, p, d, n, reason, note) => run(() => (props.permissions.addExtra ? addShiftAction(props.schedule!.id, t, p, d, n, reason, note) : requestExtraShiftAction(props.schedule!.id, t, p, d, n, reason, note)))}
               />
             )}
           </div>
@@ -419,6 +424,22 @@ export function ScheduleBoard(props: {
         </div>
       )}
 
+      {overBudget && (
+        <OverBudgetDialog
+          {...overBudget}
+          pending={pending}
+          onClose={() => setOverBudget(null)}
+          onSubmit={(reason, note) =>
+            run(
+              () => (overBudget.mode === "reason" ? adjustOpeningsAction(overBudget.shiftId, 1, reason, note) : requestOpeningAction(overBudget.shiftId, 1, reason, note)),
+              (r) => {
+                setToast({ ok: r.ok, text: r.message });
+                if (r.ok) setOverBudget(null);
+              },
+            )
+          }
+        />
+      )}
       {review && (
         <RuleReview
           result={review.result}
@@ -617,6 +638,49 @@ function Approvals({ approvals, canApprove, timezone, onDecide, pending }: { app
   );
 }
 
+/** Going over a shift's staffing budget: approvers give a reason, schedulers send a request. */
+function OverBudgetDialog({ label, mode, message, pending, onClose, onSubmit }: { label: string; mode: "request" | "reason"; message: string; pending: boolean; onClose: () => void; onSubmit: (reason: string, note: string) => void }) {
+  const [reason, setReason] = useState("transport");
+  const [note, setNote] = useState("");
+  const noteNeeded = reason === "other" && note.trim().length < 5;
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl bg-surface p-6 shadow-pop sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7">
+          <Dialog.Title className="text-[20px] font-semibold tracking-tight">{mode === "request" ? "Request one more person" : "Over the staffing budget"}</Dialog.Title>
+          <Dialog.Description className="mt-1 text-[14px] text-muted">
+            {label}. {mode === "request" ? "This shift is already at its staffing budget. A regional director or corporate admin will review your request." : "This shift is already at its staffing budget. Your reason is saved with the approval."}
+          </Dialog.Description>
+          {message && mode === "request" && <p className="sr-only">{message}</p>}
+          <label className="mt-5 block text-[13px] font-medium text-ink-2">
+            Reason
+            <Select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1.5">
+              {REASONS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="mt-4 block text-[13px] font-medium text-ink-2">
+            {reason === "other" ? "Why is it needed?" : "Note (optional)"}
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1.5" placeholder="e.g. Resident on 1:1 watch overnight" />
+          </label>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button variant="quiet" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={pending || noteNeeded} onClick={() => onSubmit(reason, note)}>
+              {mode === "request" ? "Send request" : "Approve and add"}
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 const REASONS = [
   { value: "transport", label: "Transport" },
   { value: "one_to_one", label: "1:1 patient" },
@@ -640,7 +704,7 @@ function AddShiftBar({ mode, templates, positions, days, onAdd }: { mode: "add" 
         </Button>
       </div>
     );
-  const noteNeeded = request && reason === "other" && note.trim().length < 5;
+  const noteNeeded = reason === "other" && note.trim().length < 5;
   return (
     <div className="flex flex-wrap items-end gap-2 border-t border-line px-4 py-3 text-[13px]">
       <Select value={d} onChange={(e) => setD(e.target.value)} className="h-9 w-auto" aria-label="Day">
@@ -671,7 +735,7 @@ function AddShiftBar({ mode, templates, positions, days, onAdd }: { mode: "add" 
           </option>
         ))}
       </Select>
-      {request && (
+      {(
         <>
           <Select value={reason} onChange={(e) => setReason(e.target.value)} className="h-9 w-auto" aria-label="Reason">
             {REASONS.map((r) => (
@@ -692,7 +756,7 @@ function AddShiftBar({ mode, templates, positions, days, onAdd }: { mode: "add" 
           setNote("");
         }}
       >
-        {request ? "Send request" : "Add shift"}
+        {request ? "Send request" : "Approve and add"}
       </Button>
       <Button size="sm" variant="quiet" onClick={() => setOpen(false)}>
         Cancel
@@ -714,7 +778,7 @@ function ExtraRequests({ requests, canDecide, onDecide, pending }: { requests: E
           <li key={r.id} className="flex flex-col gap-2 rounded-xl bg-fill/60 p-3 lg:flex-row lg:items-center">
             <div className="min-w-0 flex-1 text-[14px]">
               <span className="font-medium">
-                {r.count} × {r.position}
+                {r.moreOnShift ? `${r.count} more` : `${r.count} ×`} {r.position}
               </span>{" "}
               · {r.shift} · {dayLabel(r.date).dow} {dayLabel(r.date).num}
               <div className="text-[12px] text-muted">
@@ -723,7 +787,7 @@ function ExtraRequests({ requests, canDecide, onDecide, pending }: { requests: E
               </div>
             </div>
             {r.status !== "pending" ? (
-              <Badge tone={r.status === "approved" ? "positive" : "neutral"}>{r.status === "approved" ? "Approved" : "Declined"}</Badge>
+              <Badge tone={r.status === "approved" ? "positive" : "neutral"}>{r.status === "approved" ? (r.selfApproved ? "Added by an approver" : "Approved") : "Declined"}</Badge>
             ) : canDecide ? (
               <div className="flex gap-2">
                 <Input value={reasons[r.id] ?? ""} onChange={(e) => setReasons((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Note (needed to decline)" className="h-9 w-48 text-[14px]" />

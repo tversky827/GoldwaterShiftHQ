@@ -30,7 +30,7 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilter = {}, now = new Date(), opts: { maxRows?: number } = {}) {
-  const { facs, period, start, end, overtime, org } = await context(db, actor, filter, now);
+  const { facs, period, start, end, overtime, org, m } = await context(db, actor, filter, now);
   const ids = facs.map((f) => f.id);
   const code = new Map(facs.map((f) => [f.id, f.code]));
   const empty = !ids.length;
@@ -42,20 +42,20 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
     ? [[], [], []]
     : await Promise.all([
         db
-          .select({ id: timekeepingRecords.id, facilityId: timekeepingRecords.facilityId, employeeId: timekeepingRecords.employeeId, job: timekeepingRecords.externalJob, workDate: timekeepingRecords.workDate, punchIn: timekeepingRecords.punchIn, punchOut: timekeepingRecords.punchOut, hours: timekeepingRecords.hours, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
+          .select({ id: timekeepingRecords.id, facilityId: timekeepingRecords.facilityId, employeeId: timekeepingRecords.employeeId, job: timekeepingRecords.externalJob, dept: timekeepingRecords.externalDepartment, homeDept: employees.homeDepartmentId, workDate: timekeepingRecords.workDate, punchIn: timekeepingRecords.punchIn, punchOut: timekeepingRecords.punchOut, hours: timekeepingRecords.hours, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
           .from(timekeepingRecords)
           .leftJoin(employees, eq(employees.id, timekeepingRecords.employeeId))
           .where(and(inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, addDaysStr(period.from, -1)), lte(timekeepingRecords.workDate, period.to)))
           .orderBy(asc(timekeepingRecords.punchIn)),
         db
-          .select({ id: shiftAssignments.id, employeeId: shiftAssignments.employeeId, facilityId: shiftAssignments.facilityId, startsAt: shiftAssignments.startsAt, endsAt: shiftAssignments.endsAt, status: shiftAssignments.status, job: positions.code, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
+          .select({ id: shiftAssignments.id, employeeId: shiftAssignments.employeeId, facilityId: shiftAssignments.facilityId, startsAt: shiftAssignments.startsAt, endsAt: shiftAssignments.endsAt, status: shiftAssignments.status, job: positions.code, positionId: shifts.positionId, departmentId: shifts.departmentId, workDate: shifts.workDate, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
           .from(shiftAssignments)
           .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
           .innerJoin(positions, eq(positions.id, shifts.positionId))
           .innerJoin(employees, eq(employees.id, shiftAssignments.employeeId))
           .where(and(inArray(shiftAssignments.facilityId, ids), inArray(shiftAssignments.status, ["assigned", "completed", "called_out"]), lt(shiftAssignments.startsAt, end), gte(shiftAssignments.endsAt, start))),
         db
-          .select({ id: callouts.id, facilityId: callouts.facilityId, status: callouts.status, reason: callouts.reason, createdAt: callouts.createdAt, resolvedAt: callouts.resolvedAt, assignmentId: callouts.assignmentId, startsAt: shiftAssignments.startsAt, endsAt: shiftAssignments.endsAt, employeeId: shiftAssignments.employeeId, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName, job: positions.code, reportedBy: users.displayName })
+          .select({ id: callouts.id, facilityId: callouts.facilityId, status: callouts.status, reason: callouts.reason, createdAt: callouts.createdAt, resolvedAt: callouts.resolvedAt, assignmentId: callouts.assignmentId, startsAt: shiftAssignments.startsAt, endsAt: shiftAssignments.endsAt, employeeId: shiftAssignments.employeeId, positionId: shifts.positionId, departmentId: shifts.departmentId, workDate: shifts.workDate, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName, job: positions.code, reportedBy: users.displayName })
           .from(callouts)
           .innerJoin(shiftAssignments, eq(shiftAssignments.id, callouts.assignmentId))
           .innerJoin(employees, eq(employees.id, shiftAssignments.employeeId))
@@ -65,7 +65,11 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
           .where(and(inArray(callouts.facilityId, ids), ne(callouts.status, "cancelled"), lt(shiftAssignments.startsAt, end), gte(shiftAssignments.startsAt, start)))
           .orderBy(asc(shiftAssignments.startsAt)),
       ]);
-  const inPeriod = <T extends { workDate: string }>(r: T) => r.workDate >= period.from && r.workDate <= period.to;
+  // Filters (days, job types, departments, person). Matching punches to shifts uses everything;
+  // the lists only show what's in the filter.
+  const shiftOk = (x: { positionId: string; departmentId: string | null; workDate: string; employeeId: string }) => m.date(x.workDate) && m.jobId(x.positionId) && m.deptId(x.departmentId) && m.employee(x.employeeId);
+  const inPeriod = <T extends { workDate: string; job: string | null; dept: string | null; homeDept: string | null; employeeId: string | null }>(r: T) =>
+    r.workDate >= period.from && r.workDate <= period.to && m.date(r.workDate) && m.punchJob(r.job, r.employeeId ? (empJobs.get(r.employeeId) ?? []).map((p) => p.id) : []) && (r.dept ? m.dept(r.dept) : m.deptId(r.homeDept)) && m.employee(r.employeeId);
   const empIds = [...new Set([...tk.map((t) => t.employeeId), ...asg.map((a) => a.employeeId)].filter((x): x is string => !!x))];
   const empJobs = new Map<string, { id: string; code: string }[]>();
   if (empIds.length)
@@ -80,7 +84,7 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
   const calledOut = new Set(cos.map((c) => c.assignmentId));
 
   // ---------------------------------------------------------- call-offs
-  const callOffs = cos.map((c) => ({
+  const callOffs = cos.filter(shiftOk).map((c) => ({
     id: c.id,
     facility: code.get(c.facilityId!) ?? "",
     employee: name(c),
@@ -111,7 +115,7 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
   const late = [] as { facility: string; employee: string; job: string; startsAt: string; punchIn: string; minutes: number }[];
   const leftEarly = [] as { facility: string; employee: string; job: string; endsAt: string; punchOut: string; minutes: number }[];
   for (const a of asg) {
-    if (a.status === "called_out" || calledOut.has(a.id) || a.startsAt < start || a.startsAt >= end) continue;
+    if (a.status === "called_out" || calledOut.has(a.id) || a.startsAt < start || a.startsAt >= end || !shiftOk(a)) continue;
     const mine = (punchesBy.get(a.employeeId) ?? []).filter((p) => overlaps({ s: p.punchIn!, e: p.punchOut ?? new Date(p.punchIn!.getTime() + 3_600_000) }, { s: new Date(a.startsAt.getTime() - 2 * 3_600_000), e: new Date(a.endsAt.getTime() + 2 * 3_600_000) }));
     const base = { facility: code.get(a.facilityId) ?? "", employee: name(a), job: a.job };
     if (!mine.length) {

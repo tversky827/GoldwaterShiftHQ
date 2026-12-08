@@ -9,9 +9,14 @@ import { ExportMenu, ReportFilters } from "./filters";
 import { HoursChart } from "./hours-chart";
 import { AttendanceViews } from "./attendance-views";
 import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
+import { EXPLORE_DIMS, exploreReport, filterOptions, type ExploreDim, type ExploreReport } from "@/server/report-explore";
+import { parseDimensionFilter } from "@/server/report-filters";
+import { ExploreView } from "./explore-view";
+import { reportHref, type FilterState } from "./filters";
 
 const VIEWS = [
   { key: "hours", label: "Hours & PPD" },
+  { key: "explore", label: "Explore" },
   { key: "calloffs", label: "Call-offs" },
   { key: "attendance", label: "Attendance" },
   { key: "jobs", label: "By job type" },
@@ -26,32 +31,58 @@ const n = (v: number | null | undefined, d = 0) => (v === null || v === undefine
 const p = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`);
 const dur = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${n(h, 1)} h` : `${n(h / 24, 1)} days`);
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ preset?: string; from?: string; to?: string; facilityId?: string; view?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const actor = await requirePermission("reports.view");
-  const sp = await searchParams;
+  const raw = await searchParams;
+  const usp = new URLSearchParams();
+  for (const [k, v] of Object.entries(raw)) for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) usp.append(k, x);
+  const sp = { preset: usp.get("preset") ?? undefined, from: usp.get("from") ?? undefined, to: usp.get("to") ?? undefined, view: usp.get("view") ?? undefined, by: usp.get("by") ?? undefined };
   const preset = (["this_week", "last_week", "last_4_weeks", "last_3_months", "custom"].includes(sp.preset ?? "") ? sp.preset : "this_week") as PeriodPreset;
   const view = (VIEWS.some((v) => v.key === sp.view) ? sp.view : "hours") as ViewKey;
+  const dims = parseDimensionFilter(usp);
+  // The person filter only applies in Explore; other tabs ignore it.
+  if (view !== "explore") delete dims.employeeId;
+  const by = (sp.by === "records" || EXPLORE_DIMS.includes(sp.by as ExploreDim) ? sp.by : "facility") as ExploreDim | "records";
+  const db = await getDb();
   let r;
   let a: AttendanceReport | null = null;
+  let e: ExploreReport | null = null;
+  let opts;
+  const filter = { preset, from: sp.from, to: sp.to, ...dims };
   try {
-    const filter = { preset, from: sp.from, to: sp.to, facilityId: sp.facilityId || undefined };
-    r = await laborReport(await getDb(), actor, filter);
-    if (view !== "hours") a = await attendanceReport(await getDb(), actor, filter);
-  } catch (e) {
-    return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(e as Error).message} />;
+    opts = await filterOptions(db, actor, filter);
+    r = await laborReport(db, actor, filter);
+    if (view === "explore") e = await exploreReport(db, actor, filter, by);
+    else if (view !== "hours") a = await attendanceReport(db, actor, filter);
+  } catch (err) {
+    return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
   }
   const t = r.totals;
-  const q = new URLSearchParams({ preset: r.period.preset, ...(r.period.preset === "custom" ? { from: r.period.from, to: r.period.to } : {}), ...(sp.facilityId ? { facilityId: sp.facilityId } : {}) }).toString();
+  const state: FilterState = {
+    preset: r.period.preset,
+    from: r.period.from,
+    to: r.period.to,
+    fac: dims.facilityIds ?? [],
+    dept: dims.departments ?? [],
+    job: dims.jobs ?? [],
+    dow: dims.weekdays ?? [],
+    emp: opts.employee,
+    view,
+    by: view === "explore" ? by : undefined,
+  };
+  const q = reportHref({ ...state, view: "hours", by: undefined }).split("?")[1];
+  const exportQuery = view === "explore" ? `${q}${state.emp ? `&emp=${state.emp.id}` : ""}&by=${by === "records" ? "facility" : by}` : q;
   const canExport = can(actor, "reports.export");
   const variance = (a: number | null) => (a === null ? "" : a < 90 ? "text-caution" : a > 110 ? "text-critical" : "");
+  const exploreHref = (patch: Partial<FilterState>) => reportHref(state, { view: "explore", ...patch });
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={q} showCost={can(actor, "pay.view")} /> : undefined} />
-      <ReportFilters preset={r.period.preset} from={r.period.from} to={r.period.to} facilityId={sp.facilityId ?? ""} facilities={r.scope.facilities} view={view} />
+      <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={exportQuery} showCost={can(actor, "pay.view")} /> : undefined} />
+      <ReportFilters state={state} options={opts} />
       <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-line" aria-label="Report">
         {VIEWS.filter((v) => v.key !== "cost" || can(actor, "pay.view")).map((v) => (
-          <a key={v.key} href={`/reports?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(q)), view: v.key })}`} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
+          <a key={v.key} href={reportHref(state, { view: v.key, by: v.key === "explore" ? "facility" : undefined })} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
             {v.label}
           </a>
         ))}
@@ -111,7 +142,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </Card>
 
       <Card>
-        <CardHeader title="Hours by facility" description="Budget from staffing budgets, scheduled from assignments, clocked from timekeeping." />
+        <CardHeader title="Hours by facility" description="Budget from staffing budgets, scheduled from assignments, clocked from timekeeping. Tap a facility to see what's behind its hours." />
+        {r.departmentFilterSkipsBudget && <div className="mx-6 mt-2 rounded-xl bg-fill px-4 py-3 text-[13px] text-ink-2">A department is selected, so budget hours only include staffing budgets set up for that department (the building-wide CNA/Nurse budget isn&rsquo;t split by department).</div>}
         {t.budgetHours === 0 && r.facilities.length > 0 && (
           <div className="mx-6 mb-2 rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No staffing budget was in effect for {r.period.label}. A budget counts from its start date (see each facility’s Staffing budget), so earlier periods show no budget hours.</div>
         )}
@@ -135,7 +167,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {r.facilities.map((f) => (
               <tr key={f.id}>
                 <Td>
-                  <span className="font-medium">{f.code}</span> <span className="text-[13px] text-muted">{f.name}</span>
+                  <a href={exploreHref({ fac: [f.id], by: "job" })} className="hover:text-accent" title="See what's behind these hours">
+                    <span className="font-medium">{f.code}</span> <span className="text-[13px] text-muted">{f.name}</span>
+                  </a>
                 </Td>
                 <Td className="tabular text-right">{n(f.budgetHours)}</Td>
                 <Td className="tabular text-right">{n(f.scheduledHours)}</Td>
@@ -202,7 +236,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </p>
         </>
       )}
-      {view !== "hours" && a && <AttendanceViews view={view} a={a} />}
+      {view === "explore" && e && <ExploreView state={state} e={e} csvQuery={exportQuery} canExport={canExport} />}
+      {view !== "hours" && view !== "explore" && a && <AttendanceViews view={view} a={a} />}
     </div>
   );
 }

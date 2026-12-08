@@ -11,6 +11,7 @@ import type { Db } from "@/db";
 import { audit, type AuditContext } from "./audit";
 import { AppError, ForbiddenError } from "./errors";
 import { facilityScope, type Actor } from "./rbac/access";
+import { DIM_LABELS, exploreReport, type ExploreDim } from "./report-explore";
 import { laborReport, type LaborReport, type ReportFilter } from "./reports";
 
 type Cell = string | number | null;
@@ -21,7 +22,7 @@ export interface Sheet {
   rows: Cell[][];
 }
 
-export const SHEET_KEYS = ["summary", "coverage", "overtime", "open_shifts", "callouts", "not_scheduled", "no_punch", "late_early", "missed_punches", "hours_by_job", "labor_cost"] as const;
+export const SHEET_KEYS = ["summary", "coverage", "overtime", "open_shifts", "callouts", "not_scheduled", "no_punch", "late_early", "missed_punches", "hours_by_job", "labor_cost", "explore", "punch_detail", "shift_detail"] as const;
 export type SheetKey = (typeof SHEET_KEYS)[number];
 
 const local = (d: Date | null | undefined, tz: string) => {
@@ -194,17 +195,49 @@ export function attendanceSheets(a: AttendanceReport): Sheet[] {
   return sheets;
 }
 
-export async function exportReport(db: Db, actor: Actor, ctx: AuditContext, input: { filter: ReportFilter; format: "xlsx" | "csv"; sheet?: SheetKey }) {
+/** Explore sheets: the current grouping, plus every punch and assigned shift behind it. */
+export async function exploreSheets(db: Db, actor: Actor, filter: ReportFilter, by: ExploreDim): Promise<Sheet[]> {
+  const H = "0.0";
+  const g = await exploreReport(db, actor, filter, by);
+  const d = await exploreReport(db, actor, filter, "records", new Date(), { maxRecords: 200_000 });
+  const t = (iso: string | null) => local(iso ? new Date(iso) : null, d.timeZone);
+  return [
+    {
+      key: "explore",
+      name: `By ${DIM_LABELS[by].toLowerCase()}`.slice(0, 31),
+      columns: [{ header: DIM_LABELS[by], width: 30 }, { header: "Budget hours", numFmt: H }, { header: "Scheduled hours", numFmt: H }, { header: "Open hours", numFmt: H }, { header: "Clocked hours", numFmt: H }, { header: "People clocked" }, { header: "Punches" }, { header: "Resident days" }, { header: "Hours per patient day", numFmt: "0.00" }],
+      rows: [...g.rows.map((r) => [r.sub ? `${r.label} (${r.sub})` : r.label, r.budget, r.scheduled, r.open, r.clocked, r.people, r.punches, r.residentDays || null, r.hppd] as Cell[]), ["Total", g.totals.budget, g.totals.scheduled, g.totals.open, g.totals.clocked, g.totals.people, g.totals.punches, g.totals.residentDays || null, g.totals.hppd]],
+    },
+    {
+      key: "punch_detail",
+      name: "Punches",
+      columns: [{ header: "Work date", width: 12 }, { header: "Facility" }, { header: "Employee", width: 26 }, { header: "Job", width: 18 }, { header: "Department", width: 18 }, { header: "In", width: 18 }, { header: "Out", width: 18 }, { header: "Hours", numFmt: "0.00" }, { header: "Approved" }],
+      rows: d.records!.punches.rows.map((p) => [p.date, p.facility, p.employee, p.job, p.dept, t(p.punchIn), t(p.punchOut), p.hours, p.approved === null ? "" : p.approved ? "Yes" : "No"]),
+    },
+    {
+      key: "shift_detail",
+      name: "Scheduled shifts",
+      columns: [{ header: "Work date", width: 12 }, { header: "Facility" }, { header: "Shift", width: 16 }, { header: "Job" }, { header: "Department", width: 18 }, { header: "Employee", width: 26 }, { header: "Starts", width: 18 }, { header: "Ends", width: 18 }, { header: "Paid hours", numFmt: "0.00" }],
+      rows: d.records!.assignments.rows.map((a) => [a.date, a.facility, a.shift, a.job, a.dept, a.employee, t(a.startsAt), t(a.endsAt), a.hours]),
+    },
+  ];
+}
+
+export async function exportReport(db: Db, actor: Actor, ctx: AuditContext, input: { filter: ReportFilter; format: "xlsx" | "csv"; sheet?: SheetKey; by?: ExploreDim }) {
   const scope = facilityScope(actor, "reports.export");
   if (scope !== "all" && !scope.length) throw new ForbiddenError();
-  if (input.filter.facilityId && scope !== "all" && !scope.includes(input.filter.facilityId)) throw new ForbiddenError();
+  const chosen = [...(input.filter.facilityIds ?? []), ...(input.filter.facilityId ? [input.filter.facilityId] : [])];
+  if (scope !== "all" && chosen.some((id) => !scope.includes(id))) throw new ForbiddenError();
   // Without org-wide export rights, an "all facilities" export is limited to the facilities you can export.
   const report = await laborReport(db, actor, input.filter);
   if (scope !== "all" && report.facilities.some((f) => !scope.includes(f.id))) throw new ForbiddenError("You can export reports only for your own facilities. Choose one facility.");
   const { attendanceReport } = await import("./report-attendance");
-  const sheets = [...buildSheets(report), ...attendanceSheets(await attendanceReport(db, actor, input.filter, new Date(), { maxRows: 100_000 }))];
+  const exploreOnly = input.format === "csv" && ["explore", "punch_detail", "shift_detail"].includes(input.sheet ?? "");
+  const sheets = exploreOnly
+    ? await exploreSheets(db, actor, input.filter, input.by ?? "facility")
+    : [...buildSheets(report), ...attendanceSheets(await attendanceReport(db, actor, input.filter, new Date(), { maxRows: 100_000 })), ...(await exploreSheets(db, actor, input.filter, input.by ?? "facility"))];
   const stamp = `${report.period.from}_to_${report.period.to}`;
-  const where = report.scope.selected ? (report.facilities[0]?.code ?? "facility") : "all-facilities";
+  const where = report.facilities.length === 1 ? (report.facilities[0]?.code ?? "facility") : report.facilities.length < report.scope.facilities.length ? `${report.facilities.length}-facilities` : "all-facilities";
   let out: { filename: string; contentType: string; body: Buffer | string };
   if (input.format === "csv") {
     const s = sheets.find((x) => x.key === (input.sheet ?? "summary"));
@@ -213,6 +246,6 @@ export async function exportReport(db: Db, actor: Actor, ctx: AuditContext, inpu
   } else {
     out = { filename: `shifthq-labor-report-${where}-${stamp}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: await toXlsx(sheets, aboutRows(report, actor)) };
   }
-  await audit(db, ctx, { action: "report.exported", entityType: "report", facilityId: report.scope.selected, after: { format: input.format, sheet: input.format === "csv" ? (input.sheet ?? "summary") : "all", period: { from: report.period.from, to: report.period.to }, facilities: report.facilities.length } });
+  await audit(db, ctx, { action: "report.exported", entityType: "report", facilityId: report.facilities.length === 1 ? report.facilities[0].id : null, after: { format: input.format, sheet: input.format === "csv" ? (input.sheet ?? "summary") : "all", period: { from: report.period.from, to: report.period.to }, facilities: report.facilities.length, filters: { departments: input.filter.departments ?? [], jobs: input.filter.jobs?.length ?? 0, weekdays: input.filter.weekdays ?? [], employee: !!input.filter.employeeId } } });
   return out;
 }
