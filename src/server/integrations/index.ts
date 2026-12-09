@@ -229,7 +229,7 @@ export async function saveMapping(
     createdBy: actor.userId,
     updatedBy: actor.userId,
   };
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // A location/position value maps to exactly one target. Department values
     // are mapped per facility (each facility has its own departments).
     const sameValue = and(
@@ -242,7 +242,21 @@ export async function saveMapping(
       .delete(integrationFieldMappings)
       .where(input.sourceType === "department" ? and(sameValue, values.facilityId ? eq(integrationFieldMappings.facilityId, values.facilityId) : isNull(integrationFieldMappings.facilityId)) : sameValue);
     await tx.insert(integrationFieldMappings).values(values);
-    await audit(tx, ctx, { action: "integration.mapping_saved", entityType: "integration_mapping", facilityId: values.facilityId, after: values });
+    // A job title mapping applies at once to active people who have that Paycor title and no
+    // job type yet (the next sync would do the same; this way the change shows straight away).
+    let applied = 0;
+    if (input.sourceType === "position" && input.provider === "paycor") {
+      const [pos] = await tx.select({ id: positions.id }).from(positions).where(and(eq(positions.id, input.positionId!), eq(positions.organizationId, actor.organizationId)));
+      if (!pos) throw new AppError("That job classification doesn't exist.");
+      const who = await tx
+        .select({ id: employees.id })
+        .from(employees)
+        .where(and(eq(employees.organizationId, actor.organizationId), eq(employees.employmentStatus, "active"), sql`lower(trim(${employees.paycorPosition})) = lower(${sourceValue})`, sql`not exists (select 1 from ${employeePositions} ep where ep.employee_id = ${employees.id})`));
+      for (const w of who) await tx.insert(employeePositions).values({ employeeId: w.id, positionId: pos.id, isPrimary: true, source: "paycor" });
+      applied = who.length;
+    }
+    await audit(tx, ctx, { action: "integration.mapping_saved", entityType: "integration_mapping", facilityId: values.facilityId, after: { ...values, ...(applied ? { employeesGivenJobType: applied } : {}) } });
+    return applied;
   });
 }
 

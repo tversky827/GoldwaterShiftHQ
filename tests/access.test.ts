@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
-import { employees, roles } from "@/db/schema";
+import { employees, positions, roles } from "@/db/schema";
 import { getEmployeeProfile, listEmployees, setRegionalPool, authorizeFacility } from "@/server/employees";
 import { createFacility, getFacility, listFacilities } from "@/server/facilities";
-import { integrationOverview, reconciliation } from "@/server/integrations";
+import { integrationOverview, reconciliation, saveMapping } from "@/server/integrations";
 import { can } from "@/server/rbac/access";
 import { listUsers, setRolePermissions } from "@/server/users";
 import { actorFor, ctxFor, demoDb, facilityByCode } from "./helpers";
@@ -71,6 +71,11 @@ describe("employee visibility", () => {
     expect(rows.every((r) => r.positions.length === 0)).toBe(true);
     const o = await integrationOverview(db, corp);
     expect(o.unmapped.positions["Mystery Title"]).toBe(1);
+    // Saving a job title mapping gives them the job type straight away.
+    const cna = (await db.select().from(positions).where(eq(positions.organizationId, corp.organizationId))).find((p) => p.code === "CNA")!;
+    expect(await saveMapping(db, corp, ctxFor(corp), { provider: "paycor", sourceType: "position", sourceValue: "Mystery Title", positionId: cna.id })).toBe(1);
+    expect((await integrationOverview(db, corp)).unmapped.positions["Mystery Title"]).toBeUndefined();
+    expect((await listEmployees(db, corp, { positionId: "none", pageSize: 200 })).rows.map((r) => r.id)).not.toContain(e.id);
   });
 
   it("a department manager sees only their department", async () => {

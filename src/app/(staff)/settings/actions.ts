@@ -140,7 +140,7 @@ export async function importAodStructureAction(_: FormState): Promise<FormState>
 
 export async function saveMappingAction(_: FormState, fd: FormData): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
-    await saveMapping(db, actor, audit, {
+    const applied = await saveMapping(db, actor, audit, {
       provider: (String(fd.get("provider") || "paycor") as Provider),
       sourceType: String(fd.get("sourceType")) as "location" | "legal_entity" | "department" | "position",
       sourceValue: String(fd.get("sourceValue") ?? ""),
@@ -148,7 +148,7 @@ export async function saveMappingAction(_: FormState, fd: FormData): Promise<For
       departmentId: String(fd.get("departmentId") || "") || null,
       positionId: String(fd.get("positionId") || "") || null,
     });
-    return { ok: true, message: "Mapping saved. It applies on the next sync." };
+    return { ok: true, message: applied ? `Mapping saved. ${applied} ${applied === 1 ? "person now has" : "people now have"} this job type.` : "Mapping saved. It applies on the next sync." };
   });
   revalidatePath("/settings/integrations");
   return res;
