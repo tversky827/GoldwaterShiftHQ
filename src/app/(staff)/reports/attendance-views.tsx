@@ -107,40 +107,6 @@ export function AttendanceViews({ view, a }: { view: string; a: AttendanceReport
     );
   }
 
-  if (view === "jobs") {
-    if (!a.hoursByJob.length) return <EmptyState title="No punches for these dates" description="Hours by job type appear once punches come in from Attendance on Demand." />;
-    const total = a.hoursByJob.reduce((s, j) => s + j.total, 0);
-    const nursing = a.hoursByJob.filter((j) => j.nursing).reduce((s, j) => s + j.total, 0);
-    return (
-      <div className="space-y-6">
-        <Headline
-          items={[
-            { label: "Clocked hours, all jobs", value: n(total) },
-            { label: "Nursing hours", value: n(nursing), sub: total ? `${Math.round((nursing / total) * 100)}% of all hours · CNA, Nurse, RN, LPN` : undefined },
-            { label: "Biggest job", value: a.hoursByJob[0]?.job ?? "—", sub: a.hoursByJob[0] ? `${n(a.hoursByJob[0].total)} h` : undefined },
-          ]}
-        />
-        <Card className="overflow-hidden">
-          <ReportTable
-            head={["Job", ...a.facilityCodes, "Total"]}
-            rows={a.hoursByJob.map((j) => ({
-              key: j.job,
-              cells: [
-                <span key="j">
-                  {j.job} {j.nursing && <Badge tone="accent">Nursing</Badge>}
-                </span>,
-                ...a.facilityCodes.map((c) => (j.byFacility[c] ? n(j.byFacility[c]) : "—")),
-                <span key="t" className="font-bold text-ink">
-                  {n(j.total)}
-                </span>,
-              ],
-            }))}
-          />
-        </Card>
-      </div>
-    );
-  }
-
   if (view === "cost") {
     if (!a.laborCost) return <EmptyState title="Labor cost is for corporate administrators" description="It uses pay rates, which only corporate administrators can see." />;
     const t = a.laborCost.totals;

@@ -146,6 +146,8 @@ export function TrendsView({ r }: { r: TrendsReport }) {
       <div className="grid gap-5 lg:grid-cols-2">
         {r.facilities.map((f) => {
           const l = latest(f.points);
+          const fl = f.periods.map((p) => p.label);
+          const fp = f.periods.map((p) => p.partial);
           return (
             <button key={f.id} onClick={() => setOpen(f.id)} className="rounded-3xl text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
               <Card className="h-full px-6 pb-3 pt-5 transition-all hover:-translate-y-0.5 hover:shadow-pop">
@@ -155,10 +157,10 @@ export function TrendsView({ r }: { r: TrendsReport }) {
                 </div>
                 <div className="tabular mt-1 text-[28px] font-extrabold tracking-tight">{fmt(l.v, m, b)}</div>
                 <div className="text-[13px] text-muted">
-                  latest {labels.at(-1)} · {unit}
+                  latest {r.grain === "biweekly" && f.periods.at(-1) ? `pay period ${f.periods.at(-1)!.from.slice(5).replace("-", "/")}–${f.periods.at(-1)!.to.slice(5).replace("-", "/")}` : fl.at(-1)} · {unit}
                 </div>
                 <div className="mt-2">
-                  <Chart values={f.points.map((p) => valueOf(p, m, b))} labels={labels} partial={partial} m={m} b={b} />
+                  <Chart values={f.points.map((p) => valueOf(p, m, b))} labels={fl} partial={fp} m={m} b={b} />
                 </div>
               </Card>
             </button>
@@ -185,8 +187,8 @@ export function TrendsView({ r }: { r: TrendsReport }) {
 }
 
 function Detail({ f, r, m, b }: { f: TrendsReport["facilities"][number]; r: TrendsReport; m: Measure; b: Basis }) {
-  const labels = r.periods.map((p) => p.label);
-  const partial = r.periods.map((p) => p.partial);
+  const labels = f.periods.map((p) => p.label);
+  const partial = f.periods.map((p) => p.partial);
   const money = (v: number | null, d = 0) => (v === null ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: d, minimumFractionDigits: d }));
   const num = (v: number | null, d = 0) => (v === null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
   const rows: { label: string; strong?: boolean; v: (p: TrendPoint) => string }[] = [

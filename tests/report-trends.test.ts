@@ -5,7 +5,7 @@ import { employees, timekeepingRecords } from "@/db/schema";
 import { addDaysStr, localDate, weekStartOf } from "@/lib/tz";
 import { laborReport } from "@/server/reports";
 import type { Actor } from "@/server/rbac/access";
-import { periodStart, trendPeriods, trendsReport } from "@/server/report-trends";
+import { payAnchorFor, periodStart, trendPeriods, trendsReport } from "@/server/report-trends";
 import { actorFor, demoDb, facilityByCode } from "./helpers";
 
 let db: Db;
@@ -38,6 +38,18 @@ describe("trend periods", () => {
       ["2026-12-01", "2026-12-09", true],
     ]);
     expect(() => trendPeriods("2026-01-01", "2026-12-31", "daily", 0, "2026-12-09")).toThrow(/bars/);
+  });
+});
+
+describe("pay groups", () => {
+  it("gives each building its own two-week pay period", () => {
+    const spec = "2026-11-22=Peoria Heights,TOL;2026-11-29=*";
+    expect(payAnchorFor({ name: "Peoria Heights", code: "PH" }, spec)).toBe("2026-11-22");
+    expect(payAnchorFor({ name: "Toluca", code: "TOL" }, spec)).toBe("2026-11-22");
+    expect(payAnchorFor({ name: "Bloomington", code: "BLO" }, spec)).toBe("2026-11-29");
+    expect(periodStart("2026-12-05", "biweekly", 0, "2026-11-22")).toBe("2026-11-22");
+    expect(periodStart("2026-12-06", "biweekly", 0, "2026-11-22")).toBe("2026-12-06");
+    expect(periodStart("2026-12-12", "biweekly", 0, "2026-11-29")).toBe("2026-11-29");
   });
 });
 

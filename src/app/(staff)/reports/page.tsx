@@ -26,7 +26,6 @@ const VIEWS = [
   { key: "overtime", label: "Overtime", title: "Overtime", subtitle: "People over the weekly overtime threshold, counting every building they worked in." },
   { key: "calloffs", label: "Call-offs", title: "Call-offs", subtitle: "Shifts people called off from, how much notice they gave, and whether the shift got covered." },
   { key: "attendance", label: "Attendance", title: "Attendance", subtitle: "Punches that don't match the schedule: no-shows, unscheduled clock-ins, late, left early and missed punches." },
-  { key: "jobs", label: "By job type", title: "Hours by job type", subtitle: "Every job's clocked hours, by building." },
   { key: "cost", label: "Labor cost", title: "Labor cost", subtitle: "Estimated dollars from clocked hours and each person's Paycor pay rate." },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
@@ -78,7 +77,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       Object.assign(filter, { preset: "custom", from: tr.from, to: tr.to });
     }
     r = await laborReport(db, actor, filter);
-    if (["calloffs", "attendance", "jobs", "cost"].includes(view)) a = await attendanceReport(db, actor, filter);
+    if (["calloffs", "attendance", "cost"].includes(view)) a = await attendanceReport(db, actor, filter);
   } catch (err) {
     return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
   }

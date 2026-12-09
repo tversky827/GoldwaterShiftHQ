@@ -47,7 +47,8 @@ export interface TrendsReport {
   /** Share of hours that had a pay rate (dollars only count those). */
   ratedShare: number | null;
   company: TrendPoint[];
-  facilities: { id: string; code: string; name: string; points: TrendPoint[]; jobs: { job: string; points: TrendPoint[] }[] }[];
+  /** Each building's own periods (Biweekly follows its pay group; otherwise the same as `periods`). */
+  facilities: { id: string; code: string; name: string; periods: TrendPeriod[]; points: TrendPoint[]; jobs: { job: string; points: TrendPoint[] }[] }[];
 }
 
 const DEFAULT_COUNT: Record<Grain, number> = { daily: 14, weekly: 8, biweekly: 6, monthly: 6 };
@@ -59,17 +60,34 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const fmtLong = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-function anchor() {
+function defaultAnchor() {
   const a = process.env.PAY_PERIOD_ANCHOR;
   return a && isDateStr(a) ? a : "2026-01-04";
 }
 
+/**
+ * Pay groups for the Biweekly view. PAY_GROUPS = "<first day of any pay period>=<buildings>;..."
+ * with buildings as names or codes separated by commas, or * for everyone not listed, e.g.
+ * "2026-11-22=Peoria Heights,Toluca;2026-11-29=*". Unlisted buildings use PAY_PERIOD_ANCHOR.
+ */
+export function payAnchorFor(f: { name: string; code: string }, spec = process.env.PAY_GROUPS ?? ""): string {
+  let star: string | null = null;
+  for (const part of spec.split(";")) {
+    const [d, list] = part.split("=");
+    if (!isDateStr(d?.trim()) || !list) continue;
+    const names = list.split(",").map((x) => x.trim().toLowerCase());
+    if (names.includes("*")) star = d.trim();
+    if (names.includes(f.name.toLowerCase()) || names.includes(f.code.toLowerCase())) return d.trim();
+  }
+  return star ?? defaultAnchor();
+}
+
 /** First day of the period containing `d`. */
-export function periodStart(d: string, grain: Grain, weekStartDay: number): string {
+export function periodStart(d: string, grain: Grain, weekStartDay: number, anchor = defaultAnchor()): string {
   if (grain === "daily") return d;
   if (grain === "weekly") return weekStartOf(d, weekStartDay);
   if (grain === "monthly") return `${d.slice(0, 8)}01`;
-  const off = ((daysBetween(anchor(), d) % 14) + 14) % 14;
+  const off = ((daysBetween(anchor, d) % 14) + 14) % 14;
   return addDaysStr(d, -off);
 }
 function periodEnd(start: string, grain: Grain): string {
@@ -83,9 +101,9 @@ function periodEnd(start: string, grain: Grain): string {
 }
 
 /** The periods covering [from, to], clipped to it. */
-export function trendPeriods(from: string, to: string, grain: Grain, weekStartDay: number, today: string): TrendPeriod[] {
+export function trendPeriods(from: string, to: string, grain: Grain, weekStartDay: number, today: string, anchor?: string): TrendPeriod[] {
   const out: TrendPeriod[] = [];
-  for (let s = periodStart(from, grain, weekStartDay); s <= to; s = addDaysStr(periodEnd(s, grain), 1)) {
+  for (let s = periodStart(from, grain, weekStartDay, anchor); s <= to; s = addDaysStr(periodEnd(s, grain), 1)) {
     const e = periodEnd(s, grain);
     const pf = s < from ? from : s;
     const pt = e > to ? to : e;
@@ -103,23 +121,38 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
   const tz = probe.org.defaultTimezone;
   const wsd = probe.overtime?.workweekStartDay ?? 0;
   const today = localDate(now, tz);
-  let from: string;
-  let to: string;
-  if (isDateStr(f.from) && isDateStr(f.to)) {
-    if (f.from > f.to) throw new AppError("Choose a start date before the end date.");
-    from = f.from;
-    to = f.to;
-  } else {
+  if (isDateStr(f.from) && isDateStr(f.to) && f.from > f.to) throw new AppError("Choose a start date before the end date.");
+  const picked = isDateStr(f.from) && isDateStr(f.to);
+  // Periods for one pay-period anchor (only Biweekly differs between pay groups).
+  const periodsFor = (anchor: string) => {
+    if (picked) return trendPeriods(f.from!, f.to!, grain, wsd, today, anchor);
     // Default: the last few COMPLETE periods (the current one is still coming in).
-    to = addDaysStr(periodStart(today, grain, wsd), -1);
-    let s = periodStart(to, grain, wsd);
-    for (let i = 1; i < DEFAULT_COUNT[grain]; i++) s = periodStart(addDaysStr(s, -1), grain, wsd);
-    from = s;
-  }
-  const periods = trendPeriods(from, to, grain, wsd, today);
+    const end = addDaysStr(periodStart(today, grain, wsd, anchor), -1);
+    let s = periodStart(end, grain, wsd, anchor);
+    for (let i = 1; i < DEFAULT_COUNT[grain]; i++) s = periodStart(addDaysStr(s, -1), grain, wsd, anchor);
+    return trendPeriods(s, end, grain, wsd, today, anchor);
+  };
+  const allowed = probe.facs;
+  const anchorOf = (x: { name: string; code: string }) => (grain === "biweekly" ? payAnchorFor(x) : defaultAnchor());
+  const groupPeriods = new Map<string, TrendPeriod[]>();
+  for (const x of allowed) if (!groupPeriods.has(anchorOf(x))) groupPeriods.set(anchorOf(x), periodsFor(anchorOf(x)));
+  if (!groupPeriods.size) groupPeriods.set(defaultAnchor(), periodsFor(defaultAnchor()));
+  // Line the groups up from the most recent period (as the owner's Payroll Trends file pairs pay groups).
+  const N = Math.max(...[...groupPeriods.values()].map((p) => p.length));
+  const NONE: TrendPeriod = { from: "9999-12-31", to: "0000-01-01", label: "", partial: true };
+  for (const [k, p] of groupPeriods) groupPeriods.set(k, [...Array(N - p.length).fill(NONE), ...p]);
+  const lists = [...groupPeriods.values()];
+  const periods: TrendPeriod[] = Array.from({ length: N }, (_, i) => {
+    const ps = lists.map((l) => l[i]).filter((p) => p !== NONE);
+    const to = ps.reduce((a, p) => (p.to > a ? p.to : a), "0000-01-01");
+    return { from: ps.reduce((a, p) => (p.from < a ? p.from : a), "9999-12-31"), to, label: ps.find((p) => p.to === to)?.label ?? "", partial: ps.some((p) => p.partial) };
+  });
+  const from = periods.reduce((a, p) => (p.from < a ? p.from : a), "9999-12-31");
+  const to = periods.reduce((a, p) => (p.to > a ? p.to : a), "0000-01-01");
   const ctx = await context(db, actor, { ...f, preset: "custom", from, to }, now);
   const { facs, m, overtime } = ctx;
   const ids = facs.map((x) => x.id);
+  const facPeriods = new Map(facs.map((x) => [x.id, groupPeriods.get(anchorOf(x)) ?? periods]));
   const dollarsAvailable = can(actor, "pay.view");
   const empty = (): TrendPoint => ({ hours: 0, dollars: dollarsAvailable ? 0 : null, residentDays: 0 });
 
@@ -169,10 +202,10 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
       }
   } else for (const t of rows) allHours += t.hours;
 
-  const periodOf = (d: string) => periods.findIndex((p) => p.from <= d && p.to >= d);
+  const periodOf = (facilityId: string, d: string) => (facPeriods.get(facilityId) ?? periods).findIndex((p) => p.from <= d && p.to >= d);
   const fac = new Map(facs.map((x) => [x.id, { points: periods.map(empty), jobs: new Map<string, TrendPoint[]>() }]));
   rows.forEach((t, i) => {
-    const pi = periodOf(t.workDate);
+    const pi = periodOf(t.facilityId!, t.workDate);
     const F = fac.get(t.facilityId!);
     if (pi < 0 || !F) return;
     const job = jobOf(t);
@@ -183,7 +216,7 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
     }
   });
   for (const c of ids.length ? await censusFor(db, actor.organizationId, ids, from, to) : []) {
-    const pi = periodOf(c.date);
+    const pi = periodOf(c.facilityId, c.date);
     const F = fac.get(c.facilityId);
     if (pi >= 0 && F && m.date(c.date)) F.points[pi].residentDays += c.residents;
   }
@@ -210,7 +243,7 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
     facilities: facs.map((x) => {
       const F = fac.get(x.id)!;
       const jobs = [...F.jobs].map(([job, pts]) => ({ job, points: pts.map(round) })).sort((a, b) => b.points.reduce((s, p) => s + p.hours, 0) - a.points.reduce((s, p) => s + p.hours, 0));
-      return { id: x.id, code: x.code, name: x.name, points: F.points.map(round), jobs };
+      return { id: x.id, code: x.code, name: x.name, periods: facPeriods.get(x.id) ?? periods, points: F.points.map(round), jobs };
     }),
   };
 }
