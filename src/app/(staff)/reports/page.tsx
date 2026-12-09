@@ -4,8 +4,9 @@ import { getDb } from "@/db";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
 import { can } from "@/server/rbac/access";
+import { listFacilities } from "@/server/facilities";
 import { laborReport, type PeriodPreset } from "@/server/reports";
-import { ExportMenu, ReportFilters } from "./filters";
+import { ExportMenu, ReportBuildings, ReportFilters } from "./filters";
 import { HoursChart } from "./hours-chart";
 import { AttendanceViews } from "./attendance-views";
 import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
@@ -57,7 +58,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const dq = new URLSearchParams({ day: d.date });
     for (const f of dims.facilityIds ?? []) dq.append("fac", f);
     const tabState: FilterState = { preset: "this_week", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
-    return <DailyView r={d} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />} />;
+    const facs = (await listFacilities(db, actor)).filter((f) => f.isActive && can(actor, "reports.view", { facilityId: f.id }));
+    const buildings = facs.length > 1 ? <ReportBuildings state={{ ...tabState, day: usp.get("day") || undefined }} options={{ facilities: facs.map((f) => ({ id: f.id, code: f.code, name: f.name })), departments: [], jobs: [] }} /> : null;
+    return <DailyView r={d} buildings={buildings} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />} />;
   }
   let r;
   let a: AttendanceReport | null = null;
@@ -93,6 +96,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-8">
+      {opts.facilities.length > 1 && (
+        <div>
+          <ReportBuildings state={state} options={opts} />
+        </div>
+      )}
       <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={exportQuery} showCost={can(actor, "pay.view")} /> : undefined} />
       <ReportFilters state={state} options={opts} />
       <Tabs state={state} view={view} payView={can(actor, "pay.view")} />

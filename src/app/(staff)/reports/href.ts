@@ -10,6 +10,8 @@ export interface FilterState {
   emp: { id: string; name: string } | null;
   view: string;
   by?: string;
+  /** Report date on the Daily labor tab. */
+  day?: string;
 }
 
 export interface FilterOptions {
@@ -34,6 +36,7 @@ export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
   if (x.emp) q.set("emp", x.emp.id);
   if (x.view && x.view !== "hours") q.set("view", x.view);
   if (x.by && x.view === "explore") q.set("by", x.by);
+  if (x.day && x.view === "daily") q.set("day", x.day);
   return `/reports?${q}`;
 }
 

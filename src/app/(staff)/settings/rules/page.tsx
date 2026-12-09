@@ -1,9 +1,8 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import Link from "next/link";
+import { FacilityPicker } from "@/components/facility-picker";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { formatDateTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { PARAM_FIELDS, rulesForScope } from "@/server/scheduling/rule-settings";
@@ -37,6 +36,10 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-4">
+      <div>
+        <FacilityPicker value={facility?.id ?? ""} facilities={facilities.map((f) => ({ id: f.id, name: f.name }))} param="facilityId" allLabel="All facilities (organization rules)" label="Rules for" />
+      </div>
+
       {data.confirmed ? (
         <div className="flex items-center gap-3 rounded-2xl bg-positive-soft px-5 py-4 text-[14px] text-positive">
           <CheckCircle2 className="size-5" /> Rules confirmed{data.overtime?.confirmedAt ? ` on ${formatDateTime(data.overtime.confirmedAt)}` : ""}. Any change requires confirming again.
@@ -58,24 +61,6 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
           )}
         </Card>
       )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] text-muted">Showing rules for</span>
-        <Link href="/settings/rules" className={cn("rounded-full px-3.5 py-1.5 text-[14px]", !facility ? "bg-ink text-white" : "bg-fill text-ink-2")}>
-          All facilities
-        </Link>
-        <form className="contents">
-          <select name="facilityId" defaultValue={facility?.id ?? ""} className="h-9 rounded-full border border-line-strong bg-surface px-3 text-[14px]" aria-label="Facility">
-            <option value="">Choose a facility…</option>
-            {facilities.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          <button className="rounded-full bg-fill px-3.5 py-1.5 text-[14px]">Show</button>
-        </form>
-      </div>
 
       {data.overtime && !facility && (
         <Card>

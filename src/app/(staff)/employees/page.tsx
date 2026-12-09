@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
+import { FacilityPicker } from "@/components/facility-picker";
 import { Button } from "@/components/ui/button";
 import { Avatar, Badge, Card, EmptyState, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui/primitives";
 import { getDb } from "@/db";
@@ -44,21 +45,19 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      {facilities.length > 1 && (
+        <div className="mb-4">
+          <FacilityPicker value={filters.facilityId ?? ""} facilities={facilities.map((f) => ({ id: f.id, name: f.name }))} param="facilityId" allLabel="All buildings" clear={["departmentId"]} />
+        </div>
+      )}
       <PageHeader title="Employees" subtitle={`${result.total.toLocaleString()} ${filters.status === "all" ? "" : (STATUS_LABEL[filters.status ?? "active"] ?? "").toLowerCase() + " "}employees · imported from Paycor`} />
 
-      <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1fr)_repeat(5,minmax(0,170px))]" role="search">
+      <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.4fr)_repeat(4,minmax(0,1fr))]" role="search">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <Input name="q" defaultValue={sp.q} placeholder="Search name or employee #" className="pl-10" aria-label="Search employees" />
         </div>
-        <Select name="facilityId" defaultValue={filters.facilityId ?? ""} aria-label="Facility">
-          <option value="">All facilities</option>
-          {facilities.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </Select>
+        {filters.facilityId && <input type="hidden" name="facilityId" value={filters.facilityId} />}
         {depts.length > 0 ? (
           <Select name="departmentId" defaultValue={filters.departmentId ?? ""} aria-label="Department">
             <option value="">All departments</option>

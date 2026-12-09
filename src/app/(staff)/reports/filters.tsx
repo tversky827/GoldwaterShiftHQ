@@ -5,6 +5,7 @@ import { Check, ChevronDown, Download, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { BuildingCard } from "@/components/facility-picker";
 import { Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { reportHref, type FilterOptions, type FilterState } from "./href";
@@ -51,7 +52,6 @@ export function ReportFilters({ state, options }: { state: FilterState; options:
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {options.facilities.length > 1 && <Pick label="Buildings" allLabel="All buildings" selected={state.fac} options={options.facilities.map((f) => ({ value: f.id, label: f.name, hint: f.code }))} onApply={(fac) => go({ fac })} />}
         <Pick label="Departments" allLabel="All departments" selected={state.dept} options={options.departments.map((d) => ({ value: d, label: d }))} onApply={(dept) => go({ dept })} />
         <Pick label="Job types" allLabel="All job types" selected={state.job} options={options.jobs.map((j) => ({ value: j.id, label: j.code, hint: j.fills.length ? `includes ${j.fills.join(", ")}` : j.name !== j.code ? j.name : undefined }))} onApply={(job) => go({ job })} />
         <div className="inline-flex items-center gap-0.5 rounded-full bg-fill p-1" role="group" aria-label="Days of the week">
@@ -82,7 +82,14 @@ export function ReportFilters({ state, options }: { state: FilterState; options:
   );
 }
 
-function Pick({ label, allLabel, selected, options, onApply }: { label: string; allLabel: string; selected: string[]; options: { value: string; label: string; hint?: string }[]; onApply: (v: string[]) => void }) {
+/** The prominent building chooser at the top left of Reports (several buildings can be picked). */
+export function ReportBuildings({ state, options }: { state: FilterState; options: FilterOptions }) {
+  const router = useRouter();
+  if (options.facilities.length < 2) return null;
+  return <Pick prominent label="Buildings" allLabel="All buildings" selected={state.fac} options={options.facilities.map((f) => ({ value: f.id, label: f.name, hint: f.code }))} onApply={(fac) => router.push(reportHref(state, { fac }))} />;
+}
+
+function Pick({ label, allLabel, selected, options, onApply, prominent }: { label: string; allLabel: string; selected: string[]; options: { value: string; label: string; hint?: string }[]; onApply: (v: string[]) => void; prominent?: boolean }) {
   const [draft, setDraft] = useState<string[]>(selected);
   const [open, setOpen] = useState(false);
   const names = options.filter((o) => selected.includes(o.value)).map((o) => o.label);
@@ -96,10 +103,16 @@ function Pick({ label, allLabel, selected, options, onApply }: { label: string; 
       }}
     >
       <Menu.Trigger asChild>
+        {prominent ? (
+          <button className="inline-flex max-w-full rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label={label}>
+            <BuildingCard title={text} label={label} active={selected.length > 0} />
+          </button>
+        ) : (
         <button className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors", selected.length ? "border-accent/30 bg-accent-soft text-accent" : "border-line bg-surface text-ink-2 hover:text-ink")} aria-label={label}>
           {text}
           <ChevronDown className="size-3.5 opacity-70" />
         </button>
+        )}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="start" sideOffset={6} className="z-50 w-72 rounded-2xl border border-line bg-surface p-1.5 shadow-pop">

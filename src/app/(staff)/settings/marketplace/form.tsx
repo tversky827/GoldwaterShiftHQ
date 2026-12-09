@@ -14,19 +14,6 @@ export interface SettingsValues {
   source: string;
 }
 
-export function ScopePicker({ scopes, current }: { scopes: { id: string; name: string }[]; current: string }) {
-  const router = useRouter();
-  return (
-    <Select aria-label="Applies to" className="w-auto min-w-64" value={current} onChange={(e) => router.push(`/settings/marketplace${e.target.value ? `?facilityId=${e.target.value}` : ""}`)}>
-      {scopes.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}
-        </option>
-      ))}
-    </Select>
-  );
-}
-
 export function MarketplaceSettingsForm({ facilityId, values, canEdit }: { facilityId: string | null; values: SettingsValues; canEdit: boolean }) {
   return (
     <ActionForm key={`${facilityId}-${values.source}`} action={saveMarketplaceSettingsAction} submitLabel={canEdit ? "Save" : undefined} footer={facilityId && values.source === "facility" && canEdit ? <ActionButton action={resetMarketplaceSettingsAction} label="Use organization default" variant="quiet" hidden={{ facilityId }} /> : undefined}>

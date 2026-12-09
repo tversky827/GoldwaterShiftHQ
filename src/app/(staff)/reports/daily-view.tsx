@@ -24,7 +24,7 @@ const TEXT = { over: "text-critical", under: "text-accent", ok: "text-ink-2" } a
 
 type Pick = { section: AuditSection; facility: string | null; bucket: number | null };
 
-export function DailyView({ r, exportHref, tabs }: { r: DailyLaborReport; orgName?: string; exportHref: string | null; tabs: React.ReactNode }) {
+export function DailyView({ r, exportHref, tabs, buildings }: { r: DailyLaborReport; orgName?: string; exportHref: string | null; tabs: React.ReactNode; buildings?: React.ReactNode }) {
   const router = useRouter();
   const [focus, setFocus] = useState<"shift" | "hour">("shift");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -49,13 +49,14 @@ export function DailyView({ r, exportHref, tabs }: { r: DailyLaborReport; orgNam
 
   return (
     <div>
+      {buildings && <div className="mb-4">{buildings}</div>}
       <PageHeader
         eyebrow={`Daily labor audit · ${weekday(r.date)}`}
         title="Staffing vs budget"
         subtitle="Clocked hours against the shift budget, by building and shift."
         action={
           <>
-            <Select aria-label="Report date" className="h-11 w-auto min-w-[200px] font-semibold" value={r.date} onChange={(e) => router.push(`/reports?view=daily&day=${e.target.value}`)}>
+            <Select aria-label="Report date" className="h-11 w-auto min-w-[200px] font-semibold" value={r.date} onChange={(e) => { const q = new URLSearchParams(window.location.search); q.set("view", "daily"); q.set("day", e.target.value); router.push(`/reports?${q}`); }}>
               {!r.dates.includes(r.date) && <option value={r.date}>{longDay(r.date)}</option>}
               {r.dates.map((d) => (
                 <option key={d} value={d}>

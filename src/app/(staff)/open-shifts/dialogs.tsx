@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActionButton, FormDialog } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
@@ -8,20 +7,6 @@ import { SelectField, TextAreaField } from "@/components/ui/fields";
 import { Checkbox, Field, Input, Select } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { decideSwapAction, publishAction, recordCalloutAction, reviewClaimAction, withdrawAction } from "./actions";
-
-export function FacilityPicker({ facilities, current }: { facilities: { id: string; name: string }[]; current: string }) {
-  const router = useRouter();
-  if (facilities.length < 2) return null;
-  return (
-    <Select aria-label="Facility" className="w-auto min-w-56" value={current} onChange={(e) => router.push(`/open-shifts?facilityId=${e.target.value}`)}>
-      {facilities.map((f) => (
-        <option key={f.id} value={f.id}>
-          {f.name}
-        </option>
-      ))}
-    </Select>
-  );
-}
 
 export interface UnlistedShift {
   id: string;

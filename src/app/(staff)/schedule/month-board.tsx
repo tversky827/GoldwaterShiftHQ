@@ -1,6 +1,6 @@
 "use client";
 
-import { FacilityPicker } from "./facility-picker";
+import { FacilityPicker } from "@/components/facility-picker";
 import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";

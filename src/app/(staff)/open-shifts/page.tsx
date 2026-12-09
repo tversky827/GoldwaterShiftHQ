@@ -10,7 +10,8 @@ import { marketplaceConfig } from "@/server/marketplace/settings";
 import { can } from "@/server/rbac/access";
 import { monthBounds, normalizeWeek, shiftMonth } from "@/server/scheduling/schedules";
 import { addDaysStr, localDate } from "@/lib/tz";
-import { CalloutDialog, FacilityPicker, PublishDialog, ReviewClaimDialog, SwapDecisionDialog, WithdrawButton } from "./dialogs";
+import { FacilityPicker } from "@/components/facility-picker";
+import { CalloutDialog, PublishDialog, ReviewClaimDialog, SwapDecisionDialog, WithdrawButton } from "./dialogs";
 
 export const metadata = { title: "Open shifts" };
 export const dynamic = "force-dynamic";
@@ -73,13 +74,14 @@ export default async function OpenShiftsPage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-8">
+      <div>
+        <FacilityPicker value={facility.id} facilities={facilities.map((f) => ({ id: f.id, name: f.name }))} param="facilityId" />
+      </div>
       <PageHeader
-        eyebrow={facility.name}
         title="Open shifts"
         subtitle="Publish openings, review pick-ups, and cover callouts."
         action={
           <>
-            <FacilityPicker facilities={facilities.map((f) => ({ id: f.id, name: f.name }))} current={facility.id} />
             {manage && (
               <PublishDialog
                 timezone={tz}
