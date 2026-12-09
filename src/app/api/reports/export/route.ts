@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const format = q.get("format") === "csv" ? "csv" : "xlsx";
   const sheet = SHEET_KEYS.includes(q.get("sheet") as SheetKey) ? (q.get("sheet") as SheetKey) : undefined;
   try {
-    const out = q.get("sheet") === "position_days" ? await exportPositionDays(await getDb(), actor, await auditCtx(actor), { jobId: q.get("job") || undefined, from: q.get("from") || undefined, to: q.get("to") || undefined, facilityIds: parseDimensionFilter(q).facilityIds }) : q.get("sheet") === "daily" ? await exportDailyLabor(await getDb(), actor, await auditCtx(actor), { format, date: q.get("day") || undefined, facilityIds: parseDimensionFilter(q).facilityIds }) : await exportReport(await getDb(), actor, await auditCtx(actor), {
+    const out = q.get("sheet") === "position_days" ? await exportPositionDays(await getDb(), actor, await auditCtx(actor), { jobIds: q.getAll("job").filter(Boolean), from: q.get("from") || undefined, to: q.get("to") || undefined, facilityIds: parseDimensionFilter(q).facilityIds }) : q.get("sheet") === "daily" ? await exportDailyLabor(await getDb(), actor, await auditCtx(actor), { format, date: q.get("day") || undefined, facilityIds: parseDimensionFilter(q).facilityIds }) : await exportReport(await getDb(), actor, await auditCtx(actor), {
       format,
       sheet,
       filter: { preset: (q.get("preset") as PeriodPreset) ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, ...parseDimensionFilter(q) },

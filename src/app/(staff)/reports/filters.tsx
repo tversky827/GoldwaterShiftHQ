@@ -86,11 +86,11 @@ export function ReportBuildings({ state, options }: { state: FilterState; option
   return <Pick prominent label="Buildings" allLabel="All buildings" selected={state.fac} options={options.facilities.map((f) => ({ value: f.id, label: f.name, hint: f.code }))} onApply={(fac) => router.push(reportHref(state, { fac }))} />;
 }
 
-function Pick({ label, allLabel, selected, options, onApply, prominent }: { label: string; allLabel: string; selected: string[]; options: { value: string; label: string; hint?: string }[]; onApply: (v: string[]) => void; prominent?: boolean }) {
+export function Pick({ label, allLabel, selected, options, onApply, prominent, icon, iconClassName, clearLabel, countWord }: { label: string; allLabel: string; selected: string[]; options: { value: string; label: string; hint?: string }[]; onApply: (v: string[]) => void; prominent?: boolean; icon?: React.ReactNode; iconClassName?: string; clearLabel?: string; countWord?: string }) {
   const [draft, setDraft] = useState<string[]>(selected);
   const [open, setOpen] = useState(false);
   const names = options.filter((o) => selected.includes(o.value)).map((o) => o.label);
-  const text = !selected.length ? allLabel : names.length <= 2 ? names.join(", ") : `${names.length} ${label.toLowerCase()}`;
+  const text = !selected.length ? allLabel : names.length <= 2 ? names.join(", ") : `${names.length} ${countWord ?? label.toLowerCase()}`;
   return (
     <Menu.Root
       open={open}
@@ -102,7 +102,7 @@ function Pick({ label, allLabel, selected, options, onApply, prominent }: { labe
       <Menu.Trigger asChild>
         {prominent ? (
           <button className="inline-flex max-w-full rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label={label}>
-            <BuildingCard title={text} label={label} active={selected.length > 0} />
+            <BuildingCard title={text} label={label} active={selected.length > 0} icon={icon} iconClassName={iconClassName} />
           </button>
         ) : (
         <button className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors", selected.length ? "border-accent/30 bg-accent-soft text-accent" : "border-line bg-surface text-ink-2 hover:text-ink")} aria-label={label}>
@@ -134,7 +134,7 @@ function Pick({ label, allLabel, selected, options, onApply, prominent }: { labe
           </div>
           <div className="mt-1 flex items-center justify-between gap-2 border-t border-line px-1.5 pt-2">
             <Button variant="quiet" size="sm" onClick={() => setDraft([])}>
-              {allLabel}
+              {clearLabel ?? allLabel}
             </Button>
             <Button
               size="sm"

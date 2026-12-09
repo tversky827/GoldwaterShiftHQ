@@ -5,11 +5,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 /** The bold "Building" card used at the top left of every page that lets you choose a building. */
-export function BuildingCard({ title, label = "Building", active, className, children }: { title: string; label?: string; active?: boolean; className?: string; children?: React.ReactNode }) {
+export function BuildingCard({ title, label = "Building", active, className, children, icon, iconClassName }: { title: string; label?: string; active?: boolean; className?: string; children?: React.ReactNode; icon?: React.ReactNode; iconClassName?: string }) {
   return (
     <span className={cn("group relative inline-flex min-w-[260px] max-w-full cursor-pointer items-center gap-3 rounded-2xl border bg-surface py-2 pl-2 pr-11 text-left shadow-card transition-shadow hover:border-line-strong hover:shadow-pop focus-within:ring-2 focus-within:ring-accent/40", active ? "border-accent/40" : "border-line", className)}>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-midnight text-white" aria-hidden>
-        <Building2 className="size-5" />
+      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl text-white", iconClassName ?? "bg-midnight")} aria-hidden>
+        {icon ?? <Building2 className="size-5" />}
       </span>
       <span className="min-w-0">
         <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">{label}</span>

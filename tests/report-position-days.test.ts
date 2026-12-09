@@ -49,15 +49,25 @@ describe("hours by day for one position", () => {
   });
 
   it("exports to Excel: hours grid, overtime grid and who worked", async () => {
-    const out = await exportPositionDays(db, corp, ctxFor(corp), { jobId: daId, from: W, to: addDaysStr(W, 6), facilityIds: [mgr.id] });
+    const out = await exportPositionDays(db, corp, ctxFor(corp), { jobIds: [daId], from: W, to: addDaysStr(W, 6), facilityIds: [mgr.id] });
     expect(out.filename).toMatch(/^shifthq-hours-by-day-dietary-aide-MGR-.*\.xlsx$/);
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(out.body as unknown as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(["Hours", "Overtime", "Who worked", "About"]);
-    expect(wb.getWorksheet("Hours")!.getRow(2).values).toEqual([undefined, expect.any(String), 0, 0, 0, 8, 6, 0, 0, 14]);
+    expect(wb.getWorksheet("Hours")!.getRow(2).values).toEqual([undefined, "Dietary Aide", expect.any(String), 0, 0, 0, 8, 6, 0, 0, 14]);
     expect((wb.getWorksheet("Overtime")!.getRow(2).values as unknown[]).slice(-1)[0]).toBe(10);
     expect(wb.getWorksheet("Who worked")!.rowCount).toBe(3);
     await expect(exportPositionDays(db, corp, ctxFor(corp), { from: W, to: W })).rejects.toThrow(/position/);
+    // Two positions: separate rows, never added together.
+    const [cook] = await db.select().from(positions).where(eq(positions.code, "Cook"));
+    const cookId = cook?.id ?? (await db.insert(positions).values({ organizationId: corp.organizationId, code: "Cook", name: "Cook" }).returning())[0].id;
+    const two = await exportPositionDays(db, corp, ctxFor(corp), { jobIds: [daId, cookId], from: W, to: addDaysStr(W, 6), facilityIds: [other.id] });
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(two.body as unknown as ArrayBuffer);
+    const hrs = wb2.getWorksheet("Hours")!;
+    expect([2, 3].map((n) => (hrs.getRow(n).values as unknown[]).slice(1, 3))).toEqual([["Dietary Aide", expect.any(String)], ["Cook", expect.any(String)]]);
+    expect((hrs.getRow(2).values as unknown[]).slice(-1)[0]).toBe(0);
+    expect((hrs.getRow(3).values as unknown[]).slice(-1)[0]).toBe(36);
   });
 });

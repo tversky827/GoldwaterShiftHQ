@@ -26,7 +26,7 @@ const VIEWS = [
   { key: "daily", label: "Daily labor", title: "Staffing vs budget", subtitle: "" },
   { key: "trends", label: "Trends", title: "Labor trends", subtitle: "Labor dollars and hours per building, period by period. Tap a building for the detail by job." },
   { key: "hours", label: "Hours & PPD", title: "Hours vs budget", subtitle: "CNA and Nurse clocked hours against the staffing budget, and hours per patient day, for each building." },
-  { key: "daybyday", label: "Hours by day", title: "Hours by day", subtitle: "One position's clocked hours for every day, building by building, with overtime." },
+  { key: "daybyday", label: "Hours by day", title: "Hours by day", subtitle: "Clocked hours for every day, building by building, with overtime. Pick one or more positions; each gets its own table." },
   { key: "overtime", label: "Overtime", title: "Overtime", subtitle: "People over the weekly overtime threshold, counting every building they worked in." },
   { key: "calloffs", label: "Call-offs", title: "Call-offs", subtitle: "Shifts people called off from, how much notice they gave, and whether the shift got covered." },
   { key: "attendance", label: "Attendance", title: "Attendance", subtitle: "Punches that don't match the schedule: no-shows, unscheduled clock-ins, late, left early and missed punches." },
@@ -74,7 +74,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   let r, opts;
   let a: AttendanceReport | null = null;
   let tr: TrendsReport | null = null;
-  let pd: PositionDaysReport | null = null;
+  let pd: PositionDaysReport[] | null = null;
   try {
     opts = await filterOptions(db, actor, filter);
     if (view === "trends") {
@@ -83,7 +83,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     }
     r = await laborReport(db, actor, filter);
     if (["calloffs", "attendance", "cost"].includes(view)) a = await attendanceReport(db, actor, filter);
-    if (view === "daybyday") pd = await positionDaysReport(db, actor, { jobId: usp.get("job") || undefined, from: r.period.from, to: r.period.to, facilityIds: dims.facilityIds });
+    if (view === "daybyday") {
+      // One table per chosen position (never added together); up to 12 at once.
+      const jobIds = [...new Set(usp.getAll("job").filter(Boolean))].slice(0, 12);
+      pd = [];
+      for (const jobId of jobIds) pd.push(await positionDaysReport(db, actor, { jobId, from: r.period.from, to: r.period.to, facilityIds: dims.facilityIds }));
+    }
   } catch (err) {
     return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
   }
@@ -97,7 +102,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       {(opts.facilities.length > 1 || pd) && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
           {opts.facilities.length > 1 && <ReportBuildings state={state} options={opts} />}
-          {pd && <PositionPicker value={pd.job?.id ?? null} jobs={opts.jobs} />}
+          {pd && <PositionPicker value={pd.flatMap((x) => (x.job ? [x.job.id] : []))} jobs={opts.jobs} />}
         </div>
       )}
       <PageHeader
@@ -108,9 +113,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-start justify-end gap-2">
             <DateRange key={`${state.from}-${state.to}`} state={state} />
             {canExport && !pd && <ExportMenu query={exportQuery} showCost={payView} />}
-            {canExport && pd?.job && (
+            {canExport && pd?.some((x) => x.job) && (
               <Button asChild>
-                <a href={`/api/reports/export?format=xlsx&sheet=position_days&job=${pd.job.id}&${exportQuery}`}>
+                <a href={`/api/reports/export?format=xlsx&sheet=position_days&${exportQuery}`}>
                   <Download /> Export to Excel
                 </a>
               </Button>
@@ -190,7 +195,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         )}
 
         {tr && <TrendsView r={tr} />}
-        {pd && <PositionDaysView r={pd} />}
+        {pd && <PositionDaysView reports={pd} />}
         {a && <AttendanceViews view={view} a={a} />}
       </div>
     </div>
