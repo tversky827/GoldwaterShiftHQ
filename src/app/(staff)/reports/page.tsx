@@ -17,12 +17,15 @@ import { reportHref, type FilterState } from "./href";
 import { Big, Headline, ReportTable, toneFor } from "./report-ui";
 import { trendsReport, type Grain, type TrendsReport } from "@/server/report-trends";
 import { TrendsView } from "./trends-view";
+import { positionDaysReport, type PositionDaysReport } from "@/server/report-position-days";
+import { PositionDaysView, PositionPicker } from "./position-days-view";
 
 /** Tabs, in the order people use them. Daily labor is the default. */
 const VIEWS = [
   { key: "daily", label: "Daily labor", title: "Staffing vs budget", subtitle: "" },
   { key: "trends", label: "Trends", title: "Labor trends", subtitle: "Labor dollars and hours per building, period by period. Tap a building for the detail by job." },
   { key: "hours", label: "Hours & PPD", title: "Hours vs budget", subtitle: "CNA and Nurse clocked hours against the staffing budget, and hours per patient day, for each building." },
+  { key: "daybyday", label: "Hours by day", title: "Hours by day", subtitle: "One position's clocked hours for every day, building by building, with overtime." },
   { key: "overtime", label: "Overtime", title: "Overtime", subtitle: "People over the weekly overtime threshold, counting every building they worked in." },
   { key: "calloffs", label: "Call-offs", title: "Call-offs", subtitle: "Shifts people called off from, how much notice they gave, and whether the shift got covered." },
   { key: "attendance", label: "Attendance", title: "Attendance", subtitle: "Punches that don't match the schedule: no-shows, unscheduled clock-ins, late, left early and missed punches." },
@@ -70,6 +73,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   let r, opts;
   let a: AttendanceReport | null = null;
   let tr: TrendsReport | null = null;
+  let pd: PositionDaysReport | null = null;
   try {
     opts = await filterOptions(db, actor, filter);
     if (view === "trends") {
@@ -78,6 +82,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     }
     r = await laborReport(db, actor, filter);
     if (["calloffs", "attendance", "cost"].includes(view)) a = await attendanceReport(db, actor, filter);
+    if (view === "daybyday") pd = await positionDaysReport(db, actor, { jobId: usp.get("job") || undefined, from: r.period.from, to: r.period.to, facilityIds: dims.facilityIds });
   } catch (err) {
     return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
   }
@@ -88,9 +93,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div>
-      {opts.facilities.length > 1 && (
-        <div className="mb-4">
-          <ReportBuildings state={state} options={opts} />
+      {(opts.facilities.length > 1 || pd) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          {opts.facilities.length > 1 && <ReportBuildings state={state} options={opts} />}
+          {pd && <PositionPicker value={pd.job?.id ?? null} jobs={opts.jobs} />}
         </div>
       )}
       <PageHeader
@@ -100,14 +106,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         action={
           <div className="flex flex-wrap items-start justify-end gap-2">
             <DateRange key={`${state.from}-${state.to}`} state={state} />
-            {canExport && <ExportMenu query={exportQuery} showCost={payView} />}
+            {canExport && !pd && <ExportMenu query={exportQuery} showCost={payView} />}
           </div>
         }
       />
       <Tabs state={state} view={view} payView={payView} />
-      <div className="mt-4">
-        <ReportFilters state={state} options={opts} />
-      </div>
+      {!pd && (
+        <div className="mt-4">
+          <ReportFilters state={state} options={opts} />
+        </div>
+      )}
 
       <div className="mt-6 space-y-6">
         {view === "hours" && (
@@ -174,6 +182,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         )}
 
         {tr && <TrendsView r={tr} />}
+        {pd && <PositionDaysView r={pd} />}
         {a && <AttendanceViews view={view} a={a} />}
       </div>
     </div>
@@ -186,7 +195,7 @@ function Tabs({ state, view, payView }: { state: FilterState; view: ViewKey; pay
       {VIEWS.filter((v) => v.key !== "cost" || payView).map((v) => (
         <a
           key={v.key}
-          href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : v.key === "trends" ? reportHref({ ...state, from: "", to: "" }, { view: "trends" }) : reportHref(state, { view: v.key })}
+          href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : v.key === "trends" ? reportHref({ ...state, from: "", to: "" }, { view: "trends" }) : reportHref(view === "daybyday" ? { ...state, job: [] } : state, { view: v.key })}
           aria-current={view === v.key ? "page" : undefined}
           className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-semibold text-accent" : "border-transparent text-ink-2 hover:text-ink")}
         >
