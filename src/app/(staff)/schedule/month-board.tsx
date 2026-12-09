@@ -1,11 +1,12 @@
 "use client";
 
+import { FacilityPicker } from "./facility-picker";
 import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge, Select } from "@/components/ui/primitives";
+import { Badge } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { generateMonthAction, publishMonthAction, type BoardResult } from "./actions";
 import { ViewSwitch } from "./view-switch";
@@ -62,14 +63,8 @@ export function MonthBoard(props: {
     <div className="-mx-2">
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="mb-2 flex flex-wrap items-center gap-3">
-            <Select value={props.facility.id} onChange={(e) => router.push(href({ facilityId: e.target.value, pos: "" }))} className="h-9 w-auto min-w-[260px] border-transparent bg-transparent pl-0 text-[13px] font-medium text-muted hover:text-ink" aria-label="Facility">
-              {props.facilities.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <FacilityPicker value={props.facility.id} facilities={props.facilities} onChange={(id) => router.push(href({ facilityId: id, pos: "" }))} />
             <ViewSwitch current="month" weekHref={props.weekHref} monthHref={href({})} />
           </div>
           <div className="flex items-center gap-3">

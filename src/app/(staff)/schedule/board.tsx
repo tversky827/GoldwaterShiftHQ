@@ -1,5 +1,6 @@
 "use client";
 
+import { FacilityPicker } from "./facility-picker";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Minus, Moon, Plus, Repeat, Search, Send, ShieldAlert, Sun, Sunset, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -133,14 +134,8 @@ export function ScheduleBoard(props: {
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="mb-2 flex flex-wrap items-center gap-3">
-            <Select value={props.facility.id} onChange={(e) => nav({ facilityId: e.target.value })} className="h-9 w-auto min-w-[260px] border-transparent bg-transparent pl-0 text-[13px] font-medium text-muted hover:text-ink" aria-label="Facility">
-              {props.facilities.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <FacilityPicker value={props.facility.id} facilities={props.facilities} onChange={(id) => nav({ facilityId: id })} />
             <ViewSwitch current="week" weekHref="" monthHref={props.monthHref} />
           </div>
           <div className="flex items-center gap-3">
