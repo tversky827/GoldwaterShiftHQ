@@ -4,6 +4,10 @@
 # Keep these plans in sync with the dashboard so a blueprint sync never moves them back to free.
 # Secrets are never stored here: Render generates the app's own keys, and the
 # Paycor values marked "sync: false" are typed into the Render dashboard.
+# IMPORTANT: this service is now the REAL (production) copy. Values set with
+# "value:" here overwrite the dashboard whenever Render re-reads this file, so
+# mode/scope/activation URL/APP_ENV are "sync: false" (dashboard is the source
+# of truth: PAYCOR_MODE=production, APP_ENV=production).
 databases:
   - name: shifthq-sandbox-db
     plan: basic-1gb
@@ -28,7 +32,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: APP_ENV
-        value: staging
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: shifthq-sandbox-db
@@ -44,9 +48,9 @@ services:
       - key: BOOTSTRAP_DISABLE_EMAILS
         value: viewer@shifthq.test
       - key: PAYCOR_MODE
-        value: sandbox
+        sync: false
       - key: PAYCOR_APP_SCOPE
-        value: 58244df4e2ecf11191f2000d3a62d320
+        sync: false
       - key: PAYCOR_CLIENT_ID
         sync: false
       - key: PAYCOR_CLIENT_SECRET
@@ -54,7 +58,7 @@ services:
       - key: PAYCOR_SUBSCRIPTION_KEY
         sync: false
       - key: PAYCOR_ACTIVATION_URL
-        value: https://hcm-demo.paycor.com/appactivation/authorize
+        sync: false
       - key: FEATURE_SWAPS
         value: "off"
       - key: AOD_MODE
