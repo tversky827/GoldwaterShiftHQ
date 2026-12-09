@@ -1,4 +1,4 @@
-import { ArrowUpRight, Building2, Check, ChevronRight } from "lucide-react";
+import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, PageHeader, Stat } from "@/components/ui/primitives";
@@ -6,7 +6,6 @@ import { getDb } from "@/db";
 import { timezoneShort } from "@/lib/format";
 import { requirePermission } from "@/server/context";
 import { facilityOverview } from "@/server/overview";
-import { setupChecklist } from "@/server/setup-checklist";
 import { weekAtAGlance } from "@/server/reports";
 import { can, hasOrgWide } from "@/server/rbac/access";
 
@@ -18,9 +17,7 @@ const n = (v: number) => v.toLocaleString("en-US");
 export default async function OverviewPage() {
   const actor = await requirePermission("facilities.view");
   const db = await getDb();
-  const [{ facilities, totals }, week, setup] = await Promise.all([facilityOverview(db, actor), can(actor, "reports.view") ? weekAtAGlance(db, actor) : Promise.resolve(null), setupChecklist(db, actor)]);
-  const required = setup?.filter((s) => !s.optional) ?? [];
-  const showSetup = !!setup && required.some((s) => !s.done);
+  const [{ facilities, totals }, week] = await Promise.all([facilityOverview(db, actor), can(actor, "reports.view") ? weekAtAGlance(db, actor) : Promise.resolve(null)]);
   const corporate = hasOrgWide(actor, "facilities.view");
   const anyTimekeeping = facilities.some((f) => f.hasTimekeeping);
   const onLeave = facilities.reduce((s, f) => s + f.onLeave, 0);
@@ -40,39 +37,6 @@ export default async function OverviewPage() {
           ) : undefined
         }
       />
-
-      {showSetup && setup && (
-        <section className="mb-8 overflow-hidden rounded-2xl border border-black/[0.04] bg-surface shadow-card" aria-labelledby="setup-title">
-          <div className="flex items-center justify-between gap-4 border-b border-line bg-gradient-to-r from-accent-soft to-surface px-5 py-4">
-            <div>
-              <h2 id="setup-title" className="text-[15px] font-semibold">Getting set up</h2>
-              <p className="text-[13px] text-muted">
-                {required.filter((s) => s.done).length} of {required.length} done. This list disappears when the required steps are finished.
-              </p>
-            </div>
-            <div className="h-2 w-32 overflow-hidden rounded-full bg-fill" aria-hidden>
-              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round((required.filter((s) => s.done).length / required.length) * 100)}%` }} />
-            </div>
-          </div>
-          <ul className="divide-y divide-line">
-            {setup.map((s) => (
-              <li key={s.key}>
-                <Link href={s.href} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fill/60">
-                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full ${s.done ? "bg-positive text-white" : "border-2 border-line-strong"}`}>{s.done && <Check className="size-3.5" />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className={`block text-[14px] font-medium ${s.done ? "text-muted line-through" : ""}`}>
-                      {s.label}
-                      {s.optional && <span className="ml-2 text-[12px] font-normal text-faint">Optional</span>}
-                    </span>
-                    {!s.done && <span className="block text-[13px] text-muted">{s.detail}</span>}
-                  </span>
-                  {!s.done && <ChevronRight className="size-4 text-faint" />}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {totals && (
         <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
