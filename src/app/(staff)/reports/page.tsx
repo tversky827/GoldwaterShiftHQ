@@ -1,5 +1,6 @@
-import { BarChart3 } from "lucide-react";
+import { BarChart3, Download } from "lucide-react";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
@@ -107,6 +108,13 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-start justify-end gap-2">
             <DateRange key={`${state.from}-${state.to}`} state={state} />
             {canExport && !pd && <ExportMenu query={exportQuery} showCost={payView} />}
+            {canExport && pd?.job && (
+              <Button asChild>
+                <a href={`/api/reports/export?format=xlsx&sheet=position_days&job=${pd.job.id}&${exportQuery}`}>
+                  <Download /> Export to Excel
+                </a>
+              </Button>
+            )}
           </div>
         }
       />

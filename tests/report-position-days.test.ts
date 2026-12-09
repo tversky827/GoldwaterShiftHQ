@@ -5,7 +5,8 @@ import { employees, positions, timekeepingRecords } from "@/db/schema";
 import { addDaysStr, localDate, weekStartOf } from "@/lib/tz";
 import type { Actor } from "@/server/rbac/access";
 import { positionDaysReport } from "@/server/report-position-days";
-import { actorFor, demoDb, facilityByCode } from "./helpers";
+import { exportPositionDays } from "@/server/report-exports";
+import { actorFor, ctxFor, demoDb, facilityByCode } from "./helpers";
 
 let db: Db;
 let corp: Actor;
@@ -45,5 +46,18 @@ describe("hours by day for one position", () => {
     const r = await positionDaysReport(db, corp, { from: W, to: W });
     expect(r.job).toBeNull();
     expect(r.rows).toHaveLength(0);
+  });
+
+  it("exports to Excel: hours grid, overtime grid and who worked", async () => {
+    const out = await exportPositionDays(db, corp, ctxFor(corp), { jobId: daId, from: W, to: addDaysStr(W, 6), facilityIds: [mgr.id] });
+    expect(out.filename).toMatch(/^shifthq-hours-by-day-dietary-aide-MGR-.*\.xlsx$/);
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(out.body as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Hours", "Overtime", "Who worked", "About"]);
+    expect(wb.getWorksheet("Hours")!.getRow(2).values).toEqual([undefined, expect.any(String), 0, 0, 0, 8, 6, 0, 0, 14]);
+    expect((wb.getWorksheet("Overtime")!.getRow(2).values as unknown[]).slice(-1)[0]).toBe(10);
+    expect(wb.getWorksheet("Who worked")!.rowCount).toBe(3);
+    await expect(exportPositionDays(db, corp, ctxFor(corp), { from: W, to: W })).rejects.toThrow(/position/);
   });
 });
