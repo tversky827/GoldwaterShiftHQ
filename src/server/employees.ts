@@ -46,7 +46,8 @@ export async function listEmployees(db: Db, actor: Actor, f: EmployeeFilters = {
     );
   }
   if (f.departmentId) where.push(eq(employees.homeDepartmentId, f.departmentId));
-  if (f.positionId) where.push(sql`exists (select 1 from ${employeePositions} ep where ep.employee_id = ${employees.id} and ep.position_id = ${f.positionId}::uuid)`);
+  if (f.positionId === "none") where.push(sql`not exists (select 1 from ${employeePositions} ep where ep.employee_id = ${employees.id})`);
+  else if (f.positionId) where.push(sql`exists (select 1 from ${employeePositions} ep where ep.employee_id = ${employees.id} and ep.position_id = ${f.positionId}::uuid)`);
   const status = f.status ?? "active";
   if (status !== "all") where.push(eq(employees.employmentStatus, status));
   if (f.pool === "pool") where.push(eq(employees.isRegionalPool, true));

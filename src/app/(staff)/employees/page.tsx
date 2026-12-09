@@ -71,6 +71,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         ) : (
           <Select name="positionId" defaultValue={filters.positionId ?? ""} aria-label="Position">
             <option value="">All positions</option>
+            <option value="none">No job type</option>
             {posList.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

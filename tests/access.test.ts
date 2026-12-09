@@ -4,7 +4,7 @@ import type { Db } from "@/db";
 import { employees, roles } from "@/db/schema";
 import { getEmployeeProfile, listEmployees, setRegionalPool, authorizeFacility } from "@/server/employees";
 import { createFacility, getFacility, listFacilities } from "@/server/facilities";
-import { reconciliation } from "@/server/integrations";
+import { integrationOverview, reconciliation } from "@/server/integrations";
 import { can } from "@/server/rbac/access";
 import { listUsers, setRolePermissions } from "@/server/users";
 import { actorFor, ctxFor, demoDb, facilityByCode } from "./helpers";
@@ -61,6 +61,16 @@ describe("employee visibility", () => {
     const visible = rows.some((r) => r.id === crkOnly.id);
     const prof = visible ? null : await getEmployeeProfile(db, admin, crkOnly.id).catch((e) => e);
     if (!visible) expect(prof).toBeInstanceOf(Error);
+  });
+
+  it("lists employees with no job type, and counts their Paycor titles live", async () => {
+    const corp = await actorFor(db, "corporate@demo.test");
+    const [e] = await db.insert(employees).values({ organizationId: corp.organizationId, firstName: "Nojob", lastName: "Person", employmentStatus: "active", paycorPosition: "Mystery Title" }).returning();
+    const { rows } = await listEmployees(db, corp, { positionId: "none", pageSize: 200 });
+    expect(rows.map((r) => r.id)).toContain(e.id);
+    expect(rows.every((r) => r.positions.length === 0)).toBe(true);
+    const o = await integrationOverview(db, corp);
+    expect(o.unmapped.positions["Mystery Title"]).toBe(1);
   });
 
   it("a department manager sees only their department", async () => {

@@ -3,6 +3,7 @@ import type { Db } from "@/db";
 import {
   departments,
   employeeFacilityAuthorizations,
+  employeePositions,
   employees,
   facilities,
   integrationConnections,
@@ -163,11 +164,20 @@ export async function integrationOverview(db: Db, actor: Actor) {
   const aod = summarize("aod", ac.environment, missingAodSettings(ac));
   const latestPaycor = logs.find((l) => l.provider === "paycor" && l.details);
   const pendingErrors = logs.filter((l) => l.status === "failed" || l.status === "partial").slice(0, 10);
+  const unmapped = ((latestPaycor?.details as { unmapped?: Record<string, Record<string, number>> } | null)?.unmapped ?? { legalEntities: {}, locations: {}, positions: {}, departments: {} }) as Record<string, Record<string, number>>;
+  // Job titles are counted live: the sync's snapshot goes stale once job types are filled in
+  // another way (e.g. from AOD work groups), so only show people who still have none.
+  const noJob = await db
+    .select({ title: employees.paycorPosition, n: sql<number>`count(*)::int` })
+    .from(employees)
+    .where(and(eq(employees.organizationId, actor.organizationId), eq(employees.employmentStatus, "active"), isNotNull(employees.paycorPosition), sql`not exists (select 1 from ${employeePositions} ep where ep.employee_id = ${employees.id})`))
+    .groupBy(employees.paycorPosition);
+  unmapped.positions = Object.fromEntries(noJob.filter((r) => r.title).map((r) => [r.title!, r.n]));
   return {
     paycor: { ...paycor, mode: pc.mode, redirectUri: pc.redirectUri },
     aod: { ...aod, mode: ac.mode },
     counts: { employeesImported: empCount.n, attendanceRecords: tkCount.n, unmatchedTimekeepingEmployees: unmatchedTk.n, pendingErrors: pendingErrors.length },
-    unmapped: ((latestPaycor?.details as { unmapped?: Record<string, Record<string, number>> } | null)?.unmapped ?? { legalEntities: {}, locations: {}, positions: {}, departments: {} }) as Record<string, Record<string, number>>,
+    unmapped,
     history: logs,
     pendingErrors,
   };

@@ -51,7 +51,7 @@ export async function setupChecklist(db: Db, actor: Actor): Promise<SetupStep[] 
     { key: "paycor", label: "Connect Paycor", detail: "Employees come from Paycor, one connection per legal entity.", href: "/settings/integrations", done: paycor[0].n > 0 },
     { key: "aod", label: "Connect Attendance on Demand", detail: "Clock punches for timekeeping reports.", href: "/settings/integrations", done: aod[0].n > 0 },
     { key: "budgets", label: "Import staffing", detail: `${budgeted.length} of ${total} facilities have staffing numbers.`, href: "/facilities", done: total > 0 && budgeted.length >= total },
-    { key: "jobs", label: "Give everyone a job type", detail: noJob[0].n ? `${noJob[0].n} active employees have no job type, so they can't be scheduled.` : "Every active employee has a job type.", href: "/settings/integrations?tab=mappings", done: noJob[0].n === 0 },
+    { key: "jobs", label: "Give everyone a job type", detail: noJob[0].n ? `${noJob[0].n} active employees have no job type, so they can't be scheduled.` : "Every active employee has a job type.", href: "/employees?positionId=none", done: noJob[0].n === 0 },
     { key: "schedule", label: "Build the first week", detail: "Schedule → choose a facility → Create this week's schedule.", href: "/schedule", done: scheduled[0].n > 0 },
     { key: "users", label: "Invite schedulers and managers", detail: "Settings → Users: schedulers, DONs, administrators, regional directors.", href: "/settings/users", done: staffUsers.length > 0 },
     { key: "pool", label: "Add regional pool staff", detail: "Float staff who work across buildings.", href: "/pool", done: pool[0].n > 0, optional: true },
