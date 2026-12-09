@@ -35,6 +35,8 @@ export interface OutgoingMessage {
   ctaLabel?: string;
   /** Small print in emails (default: how to change notification settings). */
   footer?: string;
+  /** Files attached to emails (ignored by texts). Keep them small: Microsoft 365 allows about 3 MB. */
+  attachments?: { filename: string; contentType: string; content: Buffer }[];
 }
 
 export interface NotificationProvider {
@@ -90,7 +92,7 @@ export function microsoft365Provider(fetchImpl: typeof fetch = fetch): Notificat
       const res = await fetchImpl(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/sendMail`, {
         method: "POST",
         headers: { authorization: `Bearer ${await getToken()}`, "content-type": "application/json" },
-        body: JSON.stringify({ message: { subject: m.title, body: { contentType: "HTML", content: html }, toRecipients: [{ emailAddress: { address: to.email, name: to.displayName } }] }, saveToSentItems: false }),
+        body: JSON.stringify({ message: { subject: m.title, body: { contentType: "HTML", content: html }, toRecipients: [{ emailAddress: { address: to.email, name: to.displayName } }], ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.contentType, contentBytes: a.content.toString("base64") })) } : {}) }, saveToSentItems: false }),
       });
       if (res.status === 401) token = undefined;
       if (res.status === 403) throw new Error(`Microsoft 365 says Shift HQ isn't allowed to send as ${from}. The app registration needs the Mail.Send application permission (with admin consent), and the access policy must include that mailbox.`);
@@ -119,7 +121,7 @@ export function smtpProvider(): NotificationProvider | undefined {
         }),
       );
       const { html, text } = emailFor(to, m);
-      await (await transport).sendMail({ from: { name: fromName(), address: from }, to: to.email, subject: m.title, text, html });
+      await (await transport).sendMail({ from: { name: fromName(), address: from }, to: to.email, subject: m.title, text, html, attachments: m.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) });
     },
   };
 }
@@ -138,7 +140,7 @@ export function sendgridProvider(fetchImpl: typeof fetch = fetch): NotificationP
         {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: fromName() }, subject: m.title, content: [{ type: "text/plain", value: emailFor(to, m).text }, { type: "text/html", value: emailFor(to, m).html }] }),
+          body: JSON.stringify({ personalizations: [{ to: [{ email: to.email, name: to.displayName }] }], from: { email: from, name: fromName() }, subject: m.title, content: [{ type: "text/plain", value: emailFor(to, m).text }, { type: "text/html", value: emailFor(to, m).html }], ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ content: a.content.toString("base64"), filename: a.filename, type: a.contentType, disposition: "attachment" })) } : {}) }),
         },
         { retries: 2, retryServerErrors: false, fetchImpl },
       );

@@ -867,6 +867,35 @@ export const facilityCensus = pgTable(
   (t) => [unique("facility_census_day_uq").on(t.facilityId, t.censusDate), index("facility_census_org_date_idx").on(t.organizationId, t.censusDate), check("facility_census_residents_ck", sql`${t.residents} >= 0`)],
 );
 
+/**
+ * Scheduled report emails (owner, 2026-12-09): a person asks for a report to be emailed to
+ * them on a weekday each week, covering the previous complete workweek. The report is built
+ * as that person (their permissions at send time), with the Excel file attached.
+ */
+export const reportSubscriptions = pgTable(
+  "report_subscriptions",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    userId: uuid().notNull().references(() => users.id),
+    /** Which report: "position_days" (Hours by day). */
+    report: text().notNull(),
+    /** Report settings, e.g. { jobIds: [...], facilityIds: [...] }. */
+    params: jsonb().notNull(),
+    /** 0 = Sunday … 6 = Saturday, in the organization's time zone. */
+    weekday: integer().notNull(),
+    /** Hour of the day (0–23), organization time zone. */
+    hour: integer().notNull().default(7),
+    enabled: boolean().notNull().default(true),
+    nextRunAt: ts().notNull(),
+    lastRunAt: ts(),
+    lastStatus: text(),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [index("report_subscriptions_due_idx").on(t.enabled, t.nextRunAt), index("report_subscriptions_user_idx").on(t.userId), check("report_subscriptions_weekday_ck", sql`${t.weekday} between 0 and 6`), check("report_subscriptions_hour_ck", sql`${t.hour} between 0 and 23`)],
+);
+
 export const timekeepingRecords = pgTable(
   "timekeeping_records",
   {

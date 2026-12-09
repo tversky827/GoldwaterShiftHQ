@@ -1,11 +1,15 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Briefcase, X } from "lucide-react";
+import { Briefcase, Mail, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ActionForm } from "@/components/ui/action-form";
+import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/fields";
 import { Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { scheduleReportAction } from "./actions";
 import { Pick } from "./filters";
 import type {
   DayCell,
@@ -351,6 +355,96 @@ function WhoWorked({
                 </tbody>
               </table>
             </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const HOURS = Array.from({ length: 24 }, (_, h) => ({ h, l: `${h % 12 || 12}:00 ${h < 12 ? "a.m." : "p.m."}` }));
+
+/** "Email me this every week": saves the chosen positions and buildings as a scheduled report email. */
+export function ScheduleEmailButton({ jobs, buildings, email, emailReady }: { jobs: { id: string; code: string }[]; buildings: { id: string; name: string }[] | null; email: string; emailReady: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setDone(null);
+      }}
+    >
+      <Dialog.Trigger asChild>
+        <Button variant="outline">
+          <Mail /> Email me weekly
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-surface p-6 shadow-pop focus:outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7">
+          <div className="mb-5 flex items-start justify-between gap-4">
+            <div>
+              <Dialog.Title className="text-[20px] font-extrabold tracking-tight">Email me this report every week</Dialog.Title>
+              <Dialog.Description className="mt-1 text-[14px] text-muted">Each time, you get the previous week (Sunday to Saturday) with the Excel file attached.</Dialog.Description>
+            </div>
+            <Dialog.Close className="rounded-full p-1.5 text-muted hover:bg-fill" aria-label="Close">
+              <X className="size-5" />
+            </Dialog.Close>
+          </div>
+          {done ? (
+            <div className="space-y-5">
+              <p className="rounded-2xl bg-positive-soft px-4 py-3 text-[15px] text-ink">{done}</p>
+              <div className="flex justify-end">
+                <Dialog.Close asChild>
+                  <Button>Done</Button>
+                </Dialog.Close>
+              </div>
+            </div>
+          ) : !emailReady ? (
+            <p className="rounded-2xl bg-fill px-4 py-3 text-[15px] text-ink-2">Email isn&rsquo;t set up in Shift HQ yet, so reports can&rsquo;t be emailed. An administrator can set it up under Settings → Integrations.</p>
+          ) : (
+            <ActionForm action={scheduleReportAction} submitLabel="Schedule it" pendingLabel="Saving…" onSuccess={(s) => s?.ok && setDone(s.message ?? "Scheduled.")}>
+              <input type="hidden" name="report" value="position_days" />
+              {jobs.map((j) => (
+                <input key={j.id} type="hidden" name="job" value={j.id} />
+              ))}
+              {buildings?.map((b) => (
+                <input key={b.id} type="hidden" name="fac" value={b.id} />
+              ))}
+              <dl className="space-y-1.5 rounded-2xl bg-fill px-4 py-3 text-[14px]">
+                <div className="flex gap-2">
+                  <dt className="w-24 shrink-0 text-muted">Positions</dt>
+                  <dd className="font-semibold text-ink">{jobs.map((j) => j.code).join(", ")}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="w-24 shrink-0 text-muted">Buildings</dt>
+                  <dd className="font-semibold text-ink">{buildings?.length ? buildings.map((b) => b.name).join(", ") : "All buildings"}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="w-24 shrink-0 text-muted">Sent to</dt>
+                  <dd className="font-semibold text-ink">{email}</dd>
+                </div>
+              </dl>
+              <div className="grid grid-cols-2 gap-3">
+                <SelectField label="Every" name="weekday" defaultValue="0">
+                  {DAYS.map((d, i) => (
+                    <option key={d} value={i}>
+                      {d}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField label="At" name="hour" defaultValue="7">
+                  {HOURS.map((x) => (
+                    <option key={x.h} value={x.h}>
+                      {x.l}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+            </ActionForm>
           )}
         </Dialog.Content>
       </Dialog.Portal>

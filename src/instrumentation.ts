@@ -1,6 +1,8 @@
 /**
  * Server start-up hook (Next.js instrumentation).
  *
+ * Starts the scheduled-report timer (src/server/report-timer.ts).
+ *
  * Error monitoring: every unhandled server error is written to the structured
  * log. If SENTRY_DSN is set, it is also sent to Sentry, with personal data
  * removed first (no cookies, no request bodies, no user emails or IP
@@ -11,6 +13,9 @@ import type { Instrumentation } from "next";
 const enabled = () => !!process.env.SENTRY_DSN;
 
 export async function register() {
+  // Scheduled report emails (a timer, so they go out even when nobody is signed in).
+  // The check must wrap the import so the edge build leaves it out.
+  if (process.env.NEXT_RUNTIME === "nodejs") (await import("./server/report-timer")).startReportTimer();
   if (!enabled() || process.env.NEXT_RUNTIME !== "nodejs") return;
   const Sentry = await import("@sentry/nextjs");
   Sentry.init({

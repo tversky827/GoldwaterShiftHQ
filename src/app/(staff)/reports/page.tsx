@@ -19,7 +19,8 @@ import { Big, Headline, ReportTable, toneFor } from "./report-ui";
 import { trendsReport, type Grain, type TrendsReport } from "@/server/report-trends";
 import { TrendsView } from "./trends-view";
 import { positionDaysReport, type PositionDaysReport } from "@/server/report-position-days";
-import { PositionDaysView, PositionPicker } from "./position-days-view";
+import { PositionDaysView, PositionPicker, ScheduleEmailButton } from "./position-days-view";
+import { configuredChannels } from "@/server/notifications";
 
 /** Tabs, in the order people use them. Daily labor is the default. */
 const VIEWS = [
@@ -113,6 +114,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-start justify-end gap-2">
             <DateRange key={`${state.from}-${state.to}`} state={state} />
             {canExport && !pd && <ExportMenu query={exportQuery} showCost={payView} />}
+            {canExport && pd?.some((x) => x.job) && (
+              <ScheduleEmailButton
+                jobs={pd.flatMap((x) => (x.job ? [{ id: x.job.id, code: x.job.code }] : []))}
+                buildings={dims.facilityIds?.length ? opts.facilities.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => ({ id: f.id, name: f.name })) : null}
+                email={actor.email}
+                emailReady={configuredChannels().includes("email")}
+              />
+            )}
             {canExport && pd?.some((x) => x.job) && (
               <Button asChild>
                 <a href={`/api/reports/export?format=xlsx&sheet=position_days&${exportQuery}`}>

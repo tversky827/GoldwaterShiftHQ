@@ -15,7 +15,7 @@ import { audit, type AuditContext } from "./audit";
 import { AppError } from "./errors";
 import { appBaseUrl } from "./integrations/config";
 import { log } from "./log";
-import { providerFromEnv, type ExternalChannel, type NotificationProvider } from "./notify-providers";
+import { providerFromEnv, type ExternalChannel, type NotificationProvider, type OutgoingMessage } from "./notify-providers";
 import type { Actor } from "./rbac/access";
 import type { Permission } from "./rbac/catalog";
 
@@ -54,7 +54,7 @@ export function emailStatus(): { on: boolean; provider?: string; from?: string }
  * Sends one email immediately (invitations, test messages), outside the notification queue.
  * Returns whether it was sent; never throws, and never logs the address or content.
  */
-export async function sendEmailNow(to: { userId: string; email: string; displayName: string }, msg: { title: string; body: string; link: string; ctaLabel?: string; footer?: string }): Promise<{ sent: boolean; error?: string }> {
+export async function sendEmailNow(to: { userId: string; email: string; displayName: string }, msg: OutgoingMessage): Promise<{ sent: boolean; error?: string }> {
   const p = configuredProvider("email");
   if (!p) return { sent: false, error: "Email isn't set up yet." };
   try {
