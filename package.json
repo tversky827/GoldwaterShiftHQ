@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "node --max-old-space-size=384 node_modules/next/dist/bin/next start",
+    "start": "node --max-old-space-size=1536 node_modules/next/dist/bin/next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check-config": "tsx scripts/check-config.mts",

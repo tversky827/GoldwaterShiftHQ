@@ -17,7 +17,7 @@ services:
   - type: web
     name: shifthq-sandbox
     runtime: node
-    plan: starter
+    plan: standard
     region: oregon
     branch: claude/clever-maxwell-1f0fvt
     autoDeploy: true
