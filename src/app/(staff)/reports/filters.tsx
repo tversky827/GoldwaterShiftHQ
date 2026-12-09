@@ -10,74 +10,71 @@ import { Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { reportHref, type FilterOptions, type FilterState } from "./href";
 
-const PRESETS = [
-  { k: "this_week", l: "This week" },
-  { k: "last_week", l: "Last week" },
-  { k: "last_4_weeks", l: "Last 4 weeks" },
-  { k: "last_3_months", l: "Last 3 months" },
-  { k: "custom", l: "Custom" },
-];
 const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const okDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= "2000-01-01";
 
+/** From / To date boxes: the report updates as soon as both dates make sense. */
+export function DateRange({ state }: { state: FilterState }) {
+  const router = useRouter();
+  const [r, setR] = useState({ from: state.from, to: state.to });
+  const [err, setErr] = useState<string | null>(null);
+  const set = (patch: Partial<typeof r>) => {
+    const next = { ...r, ...patch };
+    setR(next);
+    if (!okDate(next.from) || !okDate(next.to)) return;
+    if (next.from > next.to) return setErr("The start date is after the end date.");
+    setErr(null);
+    router.push(reportHref(state, { from: next.from, to: next.to }));
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-1.5 shadow-card">
+        <label className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-faint">
+          From
+          <Input type="date" className="h-9 w-auto border-0 px-1 text-[15px] font-semibold normal-case tracking-normal text-ink shadow-none" value={r.from} onChange={(e) => set({ from: e.target.value })} />
+        </label>
+        <span className="text-faint">–</span>
+        <label className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-faint">
+          To
+          <Input type="date" className="h-9 w-auto border-0 px-1 text-[15px] font-semibold normal-case tracking-normal text-ink shadow-none" value={r.to} min={r.from} onChange={(e) => set({ to: e.target.value })} />
+        </label>
+      </div>
+      {err && <span className="text-[12px] text-critical">{err}</span>}
+    </div>
+  );
+}
+
+/** Narrow the report by job type, department or weekday (small, below the tabs). */
 export function ReportFilters({ state, options }: { state: FilterState; options: FilterOptions }) {
   const router = useRouter();
-  const [custom, setCustom] = useState({ from: state.from, to: state.to });
   const go = (patch: Partial<FilterState>) => router.push(reportHref(state, patch));
   const toggleDay = (d: number) => {
     const cur = state.dow.length ? state.dow : [0, 1, 2, 3, 4, 5, 6];
     const next = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort();
     go({ dow: next.length === 7 || next.length === 0 ? [] : next });
   };
-  const any = state.fac.length || state.dept.length || state.job.length || state.dow.length || state.emp;
+  const any = state.dept.length || state.job.length || state.dow.length;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex flex-wrap rounded-full bg-fill p-1 text-[13px]" role="radiogroup" aria-label="Period">
-          {PRESETS.map((p) => (
-            <button key={p.k} role="radio" aria-checked={state.preset === p.k} onClick={() => (p.k === "custom" ? go({ preset: "custom", from: custom.from, to: custom.to }) : go({ preset: p.k }))} className={cn("rounded-full px-3 py-1", state.preset === p.k ? "bg-surface font-semibold text-accent shadow-card" : "text-ink-2")}>
-              {p.l}
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="mr-1 text-[12px] font-semibold uppercase tracking-wide text-faint">Narrow to</span>
+      <Pick label="Job types" allLabel="All job types" selected={state.job} options={options.jobs.map((j) => ({ value: j.id, label: j.code, hint: j.fills.length ? `includes ${j.fills.join(", ")}` : j.name !== j.code ? j.name : undefined }))} onApply={(job) => go({ job })} />
+      <Pick label="Departments" allLabel="All departments" selected={state.dept} options={options.departments.map((d) => ({ value: d, label: d }))} onApply={(dept) => go({ dept })} />
+      <div className="inline-flex items-center gap-0.5 rounded-full bg-fill p-1" role="group" aria-label="Days of the week">
+        {DAYS.map((d, i) => {
+          const on = !state.dow.length || state.dow.includes(i);
+          return (
+            <button key={i} aria-pressed={on} title={DAY_NAMES[i]} aria-label={DAY_NAMES[i]} onClick={() => toggleDay(i)} className={cn("size-7 rounded-full text-[12px] font-semibold", on ? "bg-surface text-accent shadow-card" : "text-faint hover:text-ink-2")}>
+              {d}
             </button>
-          ))}
-        </div>
-        {state.preset === "custom" && (
-          <div className="flex items-center gap-2">
-            <Input type="date" aria-label="From" className="h-9 w-auto" value={custom.from} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />
-            <span className="text-faint">–</span>
-            <Input type="date" aria-label="To" className="h-9 w-auto" value={custom.to} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
-            <Button size="sm" variant="secondary" onClick={() => go({ preset: "custom", from: custom.from, to: custom.to })}>
-              Apply
-            </Button>
-          </div>
-        )}
+          );
+        })}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Pick label="Departments" allLabel="All departments" selected={state.dept} options={options.departments.map((d) => ({ value: d, label: d }))} onApply={(dept) => go({ dept })} />
-        <Pick label="Job types" allLabel="All job types" selected={state.job} options={options.jobs.map((j) => ({ value: j.id, label: j.code, hint: j.fills.length ? `includes ${j.fills.join(", ")}` : j.name !== j.code ? j.name : undefined }))} onApply={(job) => go({ job })} />
-        <div className="inline-flex items-center gap-0.5 rounded-full bg-fill p-1" role="group" aria-label="Days of the week">
-          {DAYS.map((d, i) => {
-            const on = !state.dow.length || state.dow.includes(i);
-            return (
-              <button key={i} aria-pressed={on} title={DAY_NAMES[i]} aria-label={DAY_NAMES[i]} onClick={() => toggleDay(i)} className={cn("size-7 rounded-full text-[12px] font-semibold", on ? "bg-surface text-accent shadow-card" : "text-faint hover:text-ink-2")}>
-                {d}
-              </button>
-            );
-          })}
-        </div>
-        {state.emp && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft py-1 pl-3 pr-1 text-[13px] font-medium text-accent">
-            {state.emp.name}
-            <button aria-label="Remove person filter" className="rounded-full p-0.5 hover:bg-white/60" onClick={() => go({ emp: null })}>
-              <X className="size-3.5" />
-            </button>
-          </span>
-        )}
-        {any ? (
-          <Button variant="quiet" size="sm" onClick={() => go({ fac: [], dept: [], job: [], dow: [], emp: null })}>
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+      {any ? (
+        <Button variant="quiet" size="sm" onClick={() => go({ dept: [], job: [], dow: [] })}>
+          <X /> Clear
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -159,7 +156,6 @@ export function ExportMenu({ query, showCost = false }: { query: string; showCos
   const [open, setOpen] = useState(false);
   const csv = [
     { k: "summary", l: "Summary by building" },
-    { k: "explore", l: "Explore (current grouping)" },
     { k: "punch_detail", l: "Every punch" },
     { k: "shift_detail", l: "Every scheduled shift" },
     { k: "coverage", l: "Shift coverage" },

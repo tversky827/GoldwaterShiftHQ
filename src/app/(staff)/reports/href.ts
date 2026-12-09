@@ -12,6 +12,8 @@ export interface FilterState {
   by?: string;
   /** Report date on the Daily labor tab. */
   day?: string;
+  /** Daily / weekly / biweekly / monthly on the Trends tab. */
+  grain?: string;
 }
 
 export interface FilterOptions {
@@ -24,8 +26,8 @@ export interface FilterOptions {
 export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
   const x = { ...s, ...patch };
   const q = new URLSearchParams();
-  q.set("preset", x.preset);
-  if (x.preset === "custom") {
+  // Dates are always picked explicitly (no "this week"/"last 4 weeks" shortcuts).
+  if (x.from && x.to) {
     q.set("from", x.from);
     q.set("to", x.to);
   }
@@ -34,9 +36,9 @@ export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
   for (const v of x.job) q.append("job", v);
   if (x.dow.length && x.dow.length < 7) q.set("dow", x.dow.join(","));
   if (x.emp) q.set("emp", x.emp.id);
-  if (x.view && x.view !== "hours") q.set("view", x.view);
-  if (x.by && x.view === "explore") q.set("by", x.by);
+  if (x.view) q.set("view", x.view);
   if (x.day && x.view === "daily") q.set("day", x.day);
+  if (x.grain && x.view === "trends") q.set("grain", x.grain);
   return `/reports?${q}`;
 }
 

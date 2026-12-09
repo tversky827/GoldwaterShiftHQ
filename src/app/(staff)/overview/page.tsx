@@ -48,7 +48,7 @@ export default async function OverviewPage() {
       )}
 
       {week && (
-        <Link href="/reports?preset=this_week" className="group mb-8 block rounded-2xl border border-black/[0.04] bg-surface p-5 shadow-card transition-shadow hover:shadow-pop">
+        <Link href="/reports?view=hours" className="group mb-8 block rounded-2xl border border-black/[0.04] bg-surface p-5 shadow-card transition-shadow hover:shadow-pop">
           <div className="flex items-center justify-between">
             <div className="text-[15px] font-semibold">
               This week <span className="font-normal text-muted">· {scope}, every job type</span>

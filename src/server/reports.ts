@@ -82,7 +82,8 @@ export function resolvePeriod(f: ReportFilter, timeZone: string, weekStartDay: n
   const today = localDate(now, timeZone);
   const thisWeek = weekStartOf(today, weekStartDay);
   // Default: this week (what people check most); "Last week" etc. are one tap away.
-  let preset: PeriodPreset = f.preset ?? "this_week";
+  // Explicit dates win; with none, this week.
+  let preset: PeriodPreset = f.preset ?? (f.from && f.to ? "custom" : "this_week");
   let from: string;
   let to: string;
   if (preset === "custom") {
@@ -130,6 +131,8 @@ export interface FacilityReportRow {
   requiredHours: number;
   scheduledHours: number;
   clockedHours: number;
+  /** Clocked hours of the budgeted (nursing) job types only, comparable with budgetHours. */
+  nursingClockedHours: number;
   residentDays: number;
   censusDays: number;
   avgCensus: number | null;
@@ -226,6 +229,8 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
   const census = empty ? [] : (await censusFor(db, actor.organizationId, ids, period.from, period.to)).filter((c) => m.date(c.date));
   const nursing = empty ? { ids: new Set<string>(), names: new Set<string>() } : await nursingJobTypes(db, actor.organizationId, ids);
   const isNursing = (t: { job: string | null; employeeId: string | null }) => (t.job ? nursing.names.has(t.job.trim().toLowerCase()) : !!t.employeeId && (empJobs.get(t.employeeId) ?? []).some((p) => nursing.ids.has(p)));
+  const nursingClocked = new Map<string, number>();
+  for (const t of tkDays) if (isNursing(t)) nursingClocked.set(t.facilityId!, (nursingClocked.get(t.facilityId!) ?? 0) + t.hours);
   const ppd = new Map<string, { residentDays: number; censusDays: number; nursingHours: number; totalHours: number }>();
   for (const f of facs) {
     const days = new Map(census.filter((c) => c.facilityId === f.id).map((c) => [c.date, c.residents]));
@@ -330,6 +335,7 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
       requiredHours: r1(requiredHours),
       scheduledHours: r1(scheduledHours),
       clockedHours: r1(t?.hours ?? 0),
+      nursingClockedHours: r1(nursingClocked.get(f.id) ?? 0),
       approvedHours: r1(t?.approved ?? 0),
       residentDays: ppd.get(f.id)?.residentDays ?? 0,
       censusDays: ppd.get(f.id)?.censusDays ?? 0,
@@ -368,6 +374,7 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
     requiredHours: r1(sum("requiredHours")),
     scheduledHours: r1(sum("scheduledHours")),
     clockedHours: r1(sum("clockedHours")),
+    nursingClockedHours: r1(sum("nursingClockedHours")),
     approvedHours: r1(sum("approvedHours")),
     residentDays: sum("residentDays"),
     nursingHppd: (() => {

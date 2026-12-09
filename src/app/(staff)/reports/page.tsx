@@ -1,30 +1,33 @@
 import { BarChart3 } from "lucide-react";
-import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, Stat, Table, Td, Th } from "@/components/ui/primitives";
+import { Badge, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/context";
 import { can } from "@/server/rbac/access";
 import { listFacilities } from "@/server/facilities";
-import { laborReport, type PeriodPreset } from "@/server/reports";
-import { ExportMenu, ReportBuildings, ReportFilters } from "./filters";
-import { HoursChart } from "./hours-chart";
+import { laborReport } from "@/server/reports";
+import { DateRange, ExportMenu, ReportBuildings, ReportFilters } from "./filters";
 import { AttendanceViews } from "./attendance-views";
 import { attendanceReport, type AttendanceReport } from "@/server/report-attendance";
-import { EXPLORE_DIMS, exploreReport, filterOptions, type ExploreDim, type ExploreReport } from "@/server/report-explore";
+import { filterOptions } from "@/server/report-explore";
 import { parseDimensionFilter } from "@/server/report-filters";
-import { ExploreView } from "./explore-view";
 import { DailyView } from "./daily-view";
 import { dailyLaborReport } from "@/server/report-daily";
 import { reportHref, type FilterState } from "./href";
+import { Big, Headline, ReportTable, toneFor } from "./report-ui";
+import { trendsReport, type Grain, type TrendsReport } from "@/server/report-trends";
+import { TrendsView } from "./trends-view";
 
+/** Tabs, in the order people use them. Daily labor is the default. */
 const VIEWS = [
-  { key: "hours", label: "Hours & PPD" },
-  { key: "daily", label: "Daily labor" },
-  { key: "explore", label: "Explore" },
-  { key: "calloffs", label: "Call-offs" },
-  { key: "attendance", label: "Attendance" },
-  { key: "jobs", label: "By job type" },
-  { key: "cost", label: "Labor cost" },
+  { key: "daily", label: "Daily labor", title: "Staffing vs budget", subtitle: "" },
+  { key: "trends", label: "Trends", title: "Labor trends", subtitle: "Labor dollars and hours per building, period by period. Tap a building for the detail by job." },
+  { key: "hours", label: "Hours & PPD", title: "Hours vs budget", subtitle: "CNA and Nurse clocked hours against the staffing budget, and hours per patient day, for each building." },
+  { key: "overtime", label: "Overtime", title: "Overtime", subtitle: "People over the weekly overtime threshold, counting every building they worked in." },
+  { key: "calloffs", label: "Call-offs", title: "Call-offs", subtitle: "Shifts people called off from, how much notice they gave, and whether the shift got covered." },
+  { key: "attendance", label: "Attendance", title: "Attendance", subtitle: "Punches that don't match the schedule: no-shows, unscheduled clock-ins, late, left early and missed punches." },
+  { key: "jobs", label: "By job type", title: "Hours by job type", subtitle: "Every job's clocked hours, by building." },
+  { key: "cost", label: "Labor cost", title: "Labor cost", subtitle: "Estimated dollars from clocked hours and each person's Paycor pay rate." },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
 
@@ -32,22 +35,21 @@ export const metadata = { title: "Reports" };
 export const dynamic = "force-dynamic";
 
 const n = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 }));
-const p = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`);
-const dur = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${n(h, 1)} h` : `${n(h / 24, 1)} days`);
+const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
+const pctOf = (v: number, of: number) => (of > 0 ? `${v >= 0 ? "+" : "−"}${Math.abs(Math.round((v / of) * 1000) / 10)}%` : "");
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const actor = await requirePermission("reports.view");
   const raw = await searchParams;
   const usp = new URLSearchParams();
   for (const [k, v] of Object.entries(raw)) for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) usp.append(k, x);
-  const sp = { preset: usp.get("preset") ?? undefined, from: usp.get("from") ?? undefined, to: usp.get("to") ?? undefined, view: usp.get("view") ?? undefined, by: usp.get("by") ?? undefined };
-  const preset = (["this_week", "last_week", "last_4_weeks", "last_3_months", "custom"].includes(sp.preset ?? "") ? sp.preset : "this_week") as PeriodPreset;
-  const view = (VIEWS.some((v) => v.key === sp.view) ? sp.view : "hours") as ViewKey;
+  const view = (VIEWS.some((v) => v.key === usp.get("view")) ? usp.get("view") : "daily") as ViewKey;
+  const payView = can(actor, "pay.view");
+  const meta = VIEWS.find((v) => v.key === view)!;
   const dims = parseDimensionFilter(usp);
-  // The person filter only applies in Explore; other tabs ignore it.
-  if (view !== "explore") delete dims.employeeId;
-  const by = (sp.by === "records" || EXPLORE_DIMS.includes(sp.by as ExploreDim) ? sp.by : "facility") as ExploreDim | "records";
+  delete dims.employeeId;
   const db = await getDb();
+
   if (view === "daily") {
     let d;
     try {
@@ -57,216 +59,141 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     }
     const dq = new URLSearchParams({ day: d.date });
     for (const f of dims.facilityIds ?? []) dq.append("fac", f);
-    const tabState: FilterState = { preset: "this_week", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
+    const tabState: FilterState = { preset: "custom", from: usp.get("from") ?? "", to: usp.get("to") ?? "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
     const facs = (await listFacilities(db, actor)).filter((f) => f.isActive && can(actor, "reports.view", { facilityId: f.id }));
     const buildings = facs.length > 1 ? <ReportBuildings state={{ ...tabState, day: usp.get("day") || undefined }} options={{ facilities: facs.map((f) => ({ id: f.id, code: f.code, name: f.name })), departments: [], jobs: [] }} /> : null;
-    return <DailyView r={d} buildings={buildings} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={can(actor, "pay.view")} />} />;
+    return <DailyView r={d} buildings={buildings} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={payView} />} />;
   }
-  let r;
+
+  // No dates picked yet: last complete week (the current week's days haven't all happened).
+  const picked = !!(usp.get("from") && usp.get("to"));
+  const filter = { preset: picked ? ("custom" as const) : ("last_week" as const), from: usp.get("from") ?? undefined, to: usp.get("to") ?? undefined, ...dims };
+  let r, opts;
   let a: AttendanceReport | null = null;
-  let e: ExploreReport | null = null;
-  let opts;
-  const filter = { preset, from: sp.from, to: sp.to, ...dims };
+  let tr: TrendsReport | null = null;
   try {
     opts = await filterOptions(db, actor, filter);
+    if (view === "trends") {
+      tr = await trendsReport(db, actor, { ...filter, grain: (usp.get("grain") as Grain) ?? undefined });
+      Object.assign(filter, { preset: "custom", from: tr.from, to: tr.to });
+    }
     r = await laborReport(db, actor, filter);
-    if (view === "explore") e = await exploreReport(db, actor, filter, by);
-    else if (view !== "hours") a = await attendanceReport(db, actor, filter);
+    if (["calloffs", "attendance", "jobs", "cost"].includes(view)) a = await attendanceReport(db, actor, filter);
   } catch (err) {
     return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
   }
   const t = r.totals;
-  const state: FilterState = {
-    preset: r.period.preset,
-    from: r.period.from,
-    to: r.period.to,
-    fac: dims.facilityIds ?? [],
-    dept: dims.departments ?? [],
-    job: dims.jobs ?? [],
-    dow: dims.weekdays ?? [],
-    emp: opts.employee,
-    view,
-    by: view === "explore" ? by : undefined,
-  };
-  const q = reportHref({ ...state, view: "hours", by: undefined }).split("?")[1];
-  const exportQuery = view === "explore" ? `${q}${state.emp ? `&emp=${state.emp.id}` : ""}&by=${by === "records" ? "facility" : by}` : q;
+  const state: FilterState = { preset: "custom", from: r.period.from, to: r.period.to, fac: dims.facilityIds ?? [], dept: dims.departments ?? [], job: dims.jobs ?? [], dow: dims.weekdays ?? [], emp: null, view, grain: tr?.grain };
+  const exportQuery = reportHref(state).split("?")[1];
   const canExport = can(actor, "reports.export");
-  const variance = (a: number | null) => (a === null ? "" : a < 90 ? "text-caution" : a > 110 ? "text-critical" : "");
-  const exploreHref = (patch: Partial<FilterState>) => reportHref(state, { view: "explore", ...patch });
 
   return (
-    <div className="space-y-8">
+    <div>
       {opts.facilities.length > 1 && (
-        <div>
+        <div className="mb-4">
           <ReportBuildings state={state} options={opts} />
         </div>
       )}
-      <PageHeader eyebrow={r.period.label} title="Reports" subtitle="Budget, schedule and timekeeping side by side, with overtime and how quickly shifts get covered." action={canExport ? <ExportMenu query={exportQuery} showCost={can(actor, "pay.view")} /> : undefined} />
-      <ReportFilters state={state} options={opts} />
-      <Tabs state={state} view={view} payView={can(actor, "pay.view")} />
-
-      {view === "hours" && (
-        <>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
-        <Stat label="Fill rate" value={p(t.fillRate)} hint={`${n(t.filledSlots)} of ${n(t.requiredSlots)} openings`} />
-        <Stat label="Assigned vs budget" value={p(t.scheduledVsBudget)} hint={t.facilitiesScheduled < t.facilitiesTotal ? `${n(t.scheduledHours)} of ${n(t.budgetHoursScheduledFacilities)} budgeted h assigned · week built at ${t.facilitiesScheduled} of ${t.facilitiesTotal} facilities` : `${n(t.scheduledHours)} of ${n(t.budgetHours)} budgeted h assigned`} />
-        <Stat label="Clocked vs scheduled" value={r.timekeepingAvailable ? p(t.clockedVsScheduled) : "—"} hint={r.timekeepingAvailable ? `${n(t.clockedHoursScheduledFacilities)} h clocked where scheduled` : "No timekeeping for this period"} />
-        <Stat label="Overtime (estimate)" value={`${n(t.overtimeHours, 1)} h`} tone={t.overtimeHours ? "caution" : undefined} hint={`${t.overtimePeople} ${t.overtimePeople === 1 ? "person" : "people"}${r.rulesConfirmed ? "" : " · example rule"}`} />
-        <Stat label="Time to fill (median)" value={dur(t.medianHoursToFill)} hint={`${n(t.listingsFilled)} of ${n(t.listingsPublished)} open shifts filled`} />
-        <Stat label="Callouts covered" value={t.callouts ? `${t.calloutsCovered}/${t.callouts}` : "—"} hint={t.medianMinutesToCover !== null ? `Median ${dur(t.medianMinutesToCover / 60)} to cover` : "No callouts"} />
+      <PageHeader
+        eyebrow={`Reports · ${r.period.label} · ${r.period.days} ${r.period.days === 1 ? "day" : "days"}`}
+        title={meta.title}
+        subtitle={meta.subtitle}
+        action={
+          <div className="flex flex-wrap items-start justify-end gap-2">
+            <DateRange key={`${state.from}-${state.to}`} state={state} />
+            {canExport && <ExportMenu query={exportQuery} showCost={payView} />}
+          </div>
+        }
+      />
+      <Tabs state={state} view={view} payView={payView} />
+      <div className="mt-4">
+        <ReportFilters state={state} options={opts} />
       </div>
 
-      <Card>
-        <CardHeader title="Hours per patient day" description="Clocked hours on days with a census ÷ residents in house. Nursing = CNA and Nurse (RN, LPN); Total = every job. Census comes from the daily census email." />
-        {t.residentDays ? (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Facility</Th>
-                <Th className="text-right">Avg census</Th>
-                <Th className="text-right">Census days</Th>
-                <Th className="text-right">Nursing HPPD</Th>
-                <Th className="text-right">Total HPPD</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.facilities.map((f) => (
-                <tr key={f.id}>
-                  <Td>
-                    <span className="font-medium">{f.code}</span> <span className="text-[13px] text-muted">{f.name}</span>
-                  </Td>
-                  <Td className="tabular text-right">{f.avgCensus ?? "—"}</Td>
-                  <Td className={cn("tabular text-right", f.censusDays < r.period.days && "text-caution")}>{f.censusDays ? `${f.censusDays} of ${r.period.days}` : "—"}</Td>
-                  <Td className="tabular text-right font-medium">{f.nursingHppd ?? "—"}</Td>
-                  <Td className="tabular text-right">{f.totalHppd ?? "—"}</Td>
-                </tr>
-              ))}
-              {r.facilities.length > 1 && (
-                <tr className="font-medium">
-                  <Td>All selected facilities</Td>
-                  <Td />
-                  <Td />
-                  <Td className="tabular text-right">{t.nursingHppd ?? "—"}</Td>
-                  <Td className="tabular text-right">{t.totalHppd ?? "—"}</Td>
-                </tr>
+      <div className="mt-6 space-y-6">
+        {view === "hours" && (
+          <>
+            {t.budgetHours === 0 && r.facilities.length > 0 && <div className="rounded-2xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No staffing budget was in effect for these dates. A budget counts from its start date (see each building&rsquo;s Staffing budget).</div>}
+            {r.departmentFilterSkipsBudget && <div className="rounded-2xl bg-fill px-4 py-3 text-[13px] text-ink-2">A department is selected, so budget hours only include budgets set up for that department (the building-wide CNA/Nurse budget isn&rsquo;t split by department).</div>}
+            <Headline
+              items={[
+                { label: "Over / under budget", value: `${signed(t.nursingClockedHours - t.budgetHours)} h`, sub: `${n(t.nursingClockedHours)} clocked / ${n(t.budgetHours)} budgeted h`, tone: toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours) },
+                { label: "Nursing hours per patient day", value: t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), sub: t.totalHppd === null ? "Needs the daily census" : `All jobs: ${n(t.totalHppd, 2)}` },
+                { label: "Overtime", value: `${n(t.overtimeHours)} h`, sub: `${t.overtimePeople} ${t.overtimePeople === 1 ? "person" : "people"}`, tone: t.overtimeHours ? "over" : "ok" },
+                { label: "Schedule filled", value: t.fillRate === null ? "—" : `${n(t.fillRate)}%`, sub: t.requiredSlots ? `${n(t.filledSlots)} of ${n(t.requiredSlots)} openings` : "No schedule built" },
+              ]}
+            />
+            <Card className="overflow-hidden">
+              <ReportTable
+                head={["Building", "Budget h", "Clocked h", "Over / under", "Nursing HPPD", "All-jobs HPPD", "Overtime h", "Schedule filled"]}
+                rows={r.facilities.map((f) => {
+                  const v = f.nursingClockedHours - f.budgetHours;
+                  return {
+                    key: f.id,
+                    cells: [
+                      f.name,
+                      n(f.budgetHours),
+                      n(f.nursingClockedHours),
+                      f.budgetHours || f.nursingClockedHours ? <Big tone={toneFor(v, f.budgetHours)} value={`${signed(v)} h`} sub={pctOf(v, f.budgetHours)} /> : "—",
+                      f.nursingHppd === null ? "—" : <span title={`${f.censusDays} of ${r.period.days} days have a census`}>{n(f.nursingHppd, 2)}</span>,
+                      f.totalHppd === null ? "—" : n(f.totalHppd, 2),
+                      f.overtimeHours ? <span className="font-semibold text-critical">{n(f.overtimeHours, 1)}</span> : "—",
+                      f.requiredSlots ? `${n(f.fillRate)}%` : <span className="text-faint">No schedule</span>,
+                    ],
+                  };
+                })}
+                foot={r.facilities.length > 1 ? ["All buildings", n(t.budgetHours), n(t.nursingClockedHours), t.budgetHours || t.nursingClockedHours ? <Big tone={toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours)} value={`${signed(t.nursingClockedHours - t.budgetHours)} h`} sub={pctOf(t.nursingClockedHours - t.budgetHours, t.budgetHours)} /> : "—", t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), t.totalHppd === null ? "—" : n(t.totalHppd, 2), t.overtimeHours ? n(t.overtimeHours, 1) : "—", t.requiredSlots ? `${n(t.fillRate)}%` : "—"] : undefined}
+              />
+            </Card>
+            <p className="text-[12px] leading-relaxed text-faint">
+              Budget = the CNA and Nurse staffing budget for every day in the range. Clocked = CNA, Nurse, RN and LPN hours from Attendance on Demand. <b className="text-critical">Red</b> is 2% or more over budget, <b className="text-accent">blue</b> 2% or more under. Hours per patient day = clocked hours on days with a census ÷ residents in house. Overtime is an estimate; payroll is the official record.
+            </p>
+          </>
+        )}
+
+        {view === "overtime" && (
+          <>
+            <Headline
+              items={[
+                { label: "Overtime hours", value: n(t.overtimeHours, 1), sub: `Over ${r.overtimeThreshold ?? 40} h in a workweek`, tone: t.overtimeHours ? "over" : "ok" },
+                { label: "People in overtime", value: n(t.overtimePeople), sub: r.rulesConfirmed ? "Counting every building" : "Example rule, not confirmed" },
+              ]}
+            />
+            <Card className="overflow-hidden">
+              {r.overtime.length === 0 ? (
+                <p className="px-6 py-5 text-[14px] text-muted">No one went over {r.overtimeThreshold ?? 40} hours in a workweek in these dates.</p>
+              ) : (
+                <ReportTable
+                  head={["Employee", "Workweek starting", "Hours (all buildings)", "Overtime h", "Buildings"]}
+                  rows={r.overtime.slice(0, 300).map((o) => ({ key: `${o.employeeId}-${o.weekStart}`, cells: [o.name, o.weekStart, n(o.hours, 1), <span key="ot" className="text-[15px] font-bold text-critical">{n(o.overtime, 1)}</span>, <span key="f" className="text-[13px] font-normal text-ink-2">{o.facilities}</span>] }))}
+                />
               )}
-            </tbody>
-          </Table>
-        ) : (
-          <EmptyState title="No census for this period" description="Hours per patient day appear once the daily census is coming in (Settings → Integrations → Daily census)." />
+              {r.overtime.length > 300 && <p className="px-6 py-3 text-[13px] text-muted">Showing 300 of {r.overtime.length}. Export to Excel for the full list.</p>}
+            </Card>
+            {!r.rulesConfirmed && <Badge tone="caution">The overtime rule hasn&rsquo;t been confirmed in Settings → Rules</Badge>}
+          </>
         )}
-      </Card>
 
-      <Card>
-        <CardHeader title="Hours by facility" description="Budget from staffing budgets, scheduled from assignments, clocked from timekeeping. Tap a facility to see what's behind its hours." />
-        {r.departmentFilterSkipsBudget && <div className="mx-6 mt-2 rounded-xl bg-fill px-4 py-3 text-[13px] text-ink-2">A department is selected, so budget hours only include staffing budgets set up for that department (the building-wide CNA/Nurse budget isn&rsquo;t split by department).</div>}
-        {t.budgetHours === 0 && r.facilities.length > 0 && (
-          <div className="mx-6 mb-2 rounded-xl bg-caution-soft px-4 py-3 text-[13px] text-caution">No staffing budget was in effect for {r.period.label}. A budget counts from its start date (see each facility’s Staffing budget), so earlier periods show no budget hours.</div>
-        )}
-        {r.facilities.length && r.facilities.some((f) => f.budgetHours || f.scheduledHours || f.clockedHours) ? <HoursChart rows={r.facilities.map((f) => ({ code: f.code, name: f.name, budget: f.budgetHours, scheduled: f.scheduledHours, clocked: f.clockedHours }))} showClocked={r.timekeepingAvailable} /> : <EmptyState title={r.facilities.length ? "No hours to chart for this period" : "No facilities in scope"} description={r.facilities.length ? "There's no budget, schedule or timekeeping for these dates yet." : undefined} />}
-        <Table>
-          <thead>
-            <tr>
-              <Th>Facility</Th>
-              <Th className="text-right">Budget h</Th>
-              <Th className="text-right">Scheduled h</Th>
-              <Th className="text-right">vs budget</Th>
-              <Th className="text-right">Clocked h</Th>
-              <Th className="text-right">Fill rate</Th>
-              <Th className="text-right">Overtime h</Th>
-              <Th className="text-right">Pool h</Th>
-              <Th className="text-right">Time to fill</Th>
-              <Th className="text-right">Callouts</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {r.facilities.map((f) => (
-              <tr key={f.id}>
-                <Td>
-                  <a href={exploreHref({ fac: [f.id], by: "job" })} className="hover:text-accent" title="See what's behind these hours">
-                    <span className="font-medium">{f.code}</span> <span className="text-[13px] text-muted">{f.name}</span>
-                  </a>
-                </Td>
-                <Td className="tabular text-right">{n(f.budgetHours)}</Td>
-                <Td className="tabular text-right">{n(f.scheduledHours)}</Td>
-                <Td className={cn("tabular text-right", variance(f.scheduledVsBudget))}>{f.requiredSlots ? p(f.scheduledVsBudget) : <span className="text-[12px] text-faint">No schedule</span>}</Td>
-                <Td className="tabular text-right">{r.timekeepingAvailable ? n(f.clockedHours) : "—"}</Td>
-                <Td className="tabular text-right">{p(f.fillRate)}</Td>
-                <Td className="tabular text-right">{f.overtimeHours ? n(f.overtimeHours, 1) : "—"}</Td>
-                <Td className="tabular text-right">{f.poolHours ? n(f.poolHours) : "—"}</Td>
-                <Td className="tabular text-right">{dur(f.medianHoursToFill)}</Td>
-                <Td className="tabular text-right">{f.callouts ? `${f.calloutsCovered}/${f.callouts}` : "—"}</Td>
-              </tr>
-            ))}
-            {r.facilities.length > 1 && (
-              <tr className="font-medium">
-                <Td>All selected facilities</Td>
-                <Td className="tabular text-right">{n(t.budgetHours)}</Td>
-                <Td className="tabular text-right">{n(t.scheduledHours)}</Td>
-                <Td className={cn("tabular text-right", variance(t.scheduledVsBudget))}>{p(t.scheduledVsBudget)}</Td>
-                <Td className="tabular text-right">{r.timekeepingAvailable ? n(t.clockedHours) : "—"}</Td>
-                <Td className="tabular text-right">{p(t.fillRate)}</Td>
-                <Td className="tabular text-right">{t.overtimeHours ? n(t.overtimeHours, 1) : "—"}</Td>
-                <Td className="tabular text-right">{t.poolHours ? n(t.poolHours) : "—"}</Td>
-                <Td className="tabular text-right">{dur(t.medianHoursToFill)}</Td>
-                <Td className="tabular text-right">{t.callouts ? `${t.calloutsCovered}/${t.callouts}` : "—"}</Td>
-              </tr>
-            )}
-          </tbody>
-        </Table>
-      </Card>
-
-      <Card>
-        <CardHeader title="Overtime" description={`People over ${r.overtimeThreshold ?? "the threshold"} hours in a workweek, counting every facility. An estimate: payroll remains the official record.`} action={!r.rulesConfirmed ? <Badge tone="caution">Example rule, not confirmed</Badge> : undefined} />
-        {r.overtime.length === 0 ? (
-          <CardBody className="text-[14px] text-muted">No one went over the threshold in this period.</CardBody>
-        ) : (
-          <Table className="mt-3">
-            <thead>
-              <tr>
-                <Th>Employee</Th>
-                <Th>Workweek starting</Th>
-                <Th className="text-right">Hours (all facilities)</Th>
-                <Th className="text-right">Overtime h</Th>
-                <Th>Facilities</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.overtime.slice(0, 15).map((o) => (
-                <tr key={`${o.employeeId}-${o.weekStart}`}>
-                  <Td className="font-medium">{o.name}</Td>
-                  <Td className="tabular">{o.weekStart}</Td>
-                  <Td className="tabular text-right">{n(o.hours, 1)}</Td>
-                  <Td className="tabular text-right font-medium">{n(o.overtime, 1)}</Td>
-                  <Td className="text-[13px] text-ink-2">{o.facilities}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        {r.overtime.length > 15 && <CardBody className="text-[13px] text-muted">{r.overtime.length - 15} more in the Excel export.</CardBody>}
-      </Card>
-
-      <p className="text-[12px] leading-relaxed text-faint">
-        How these are measured: budget hours come from each facility's staffing budget for every day in the period; scheduled hours count people assigned to shifts; clocked hours come from timekeeping. Fill rate is filled openings ÷ required openings. Time to fill runs from when an open shift was published to when a pick-up was approved. Every export is recorded in the audit log.
-      </p>
-        </>
-      )}
-      {view === "explore" && e && <ExploreView state={state} e={e} csvQuery={exportQuery} canExport={canExport} />}
-      {view !== "hours" && view !== "explore" && a && <AttendanceViews view={view} a={a} />}
+        {tr && <TrendsView r={tr} />}
+        {a && <AttendanceViews view={view} a={a} />}
+      </div>
     </div>
   );
 }
 
 function Tabs({ state, view, payView }: { state: FilterState; view: ViewKey; payView: boolean }) {
   return (
-      <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-line" aria-label="Report">
-        {VIEWS.filter((v) => v.key !== "cost" || payView).map((v) => (
-          <a key={v.key} href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : reportHref({ ...state, preset: state.preset || "this_week" }, { view: v.key, by: v.key === "explore" ? "facility" : undefined })} aria-current={view === v.key ? "page" : undefined} className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-medium text-accent" : "border-transparent text-ink-2 hover:text-ink")}>
-            {v.label}
-          </a>
-        ))}
-      </nav>
+    <nav className={cn("flex gap-1 overflow-x-auto border-b border-line", view === "daily" ? "" : "-mt-2")} aria-label="Report">
+      {VIEWS.filter((v) => v.key !== "cost" || payView).map((v) => (
+        <a
+          key={v.key}
+          href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : v.key === "trends" ? reportHref({ ...state, from: "", to: "" }, { view: "trends" }) : reportHref(state, { view: v.key })}
+          aria-current={view === v.key ? "page" : undefined}
+          className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-semibold text-accent" : "border-transparent text-ink-2 hover:text-ink")}
+        >
+          {v.label}
+        </a>
+      ))}
+    </nav>
   );
 }
