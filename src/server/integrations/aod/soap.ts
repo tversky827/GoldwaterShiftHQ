@@ -27,6 +27,7 @@
  */
 import crypto from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
+import { chainSegments } from "@/lib/punch-chains";
 import { zonedToUtc } from "@/lib/tz";
 import { getAodConfig, type AodConfig } from "../config";
 import { explainHttpStatus, fetchWithRetry, IntegrationHttpError, redact } from "../http";
@@ -238,6 +239,10 @@ export function pairTransactions(rows: Node[], timeZone: string): AttendanceReco
     }
     if (open) out.push(seg(open));
   }
+  // A shift split by a lunch clock-out is dated by its first clock-in (a night shift's
+  // after-midnight half belongs to the evening it started).
+  for (const shift of chainSegments(out, (r) => ({ person: r.aodEmployeeKey, in: new Date(r.punchIn!), out: r.punchOut ? new Date(r.punchOut) : null })))
+    for (const r of shift.slice(1)) r.workDate = shift[0].workDate;
   return out.sort((a, b) => (a.punchIn ?? "").localeCompare(b.punchIn ?? ""));
 }
 

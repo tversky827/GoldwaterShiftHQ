@@ -4,7 +4,7 @@
  * the employee number matches exactly one employee; otherwise they stay
  * unlinked and appear on the reconciliation screen. Never creates employees.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { employees, facilities, integrationConnections, integrationFieldMappings, integrationSyncLogs, timekeepingRecords } from "@/db/schema";
 import { log } from "../../log";
@@ -139,10 +139,12 @@ export async function syncAodTimekeeping(
             importedAt: new Date(),
           };
           const { organizationId: _o, source: _s, externalId: _e, ...updatable } = values;
+          // Day windows overlap: a window may see a night shift's after-lunch half without its
+          // first half, so keep the earlier (shift start) date once it's known.
           await tx
             .insert(timekeepingRecords)
             .values(values)
-            .onConflictDoUpdate({ target: [timekeepingRecords.organizationId, timekeepingRecords.source, timekeepingRecords.externalId], set: updatable });
+            .onConflictDoUpdate({ target: [timekeepingRecords.organizationId, timekeepingRecords.source, timekeepingRecords.externalId], set: { ...updatable, workDate: sql`least(${timekeepingRecords.workDate}, excluded.work_date)` } });
         }
       });
     } catch (e) {

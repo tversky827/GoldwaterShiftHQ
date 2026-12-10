@@ -20,6 +20,7 @@
 import { and, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Db } from "@/db";
 import { employeePositions, employees, shiftTemplates, staffingBudgetRequirements, staffingBudgetTemplates, timekeepingRecords } from "@/db/schema";
+import { chainSegments } from "@/lib/punch-chains";
 import { addDaysStr, dayOfWeek, isDateStr, localDate, localTime } from "@/lib/tz";
 import { AppError } from "./errors";
 import { paidHours } from "./facilities";
@@ -160,7 +161,7 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
     .select({ facilityId: timekeepingRecords.facilityId, date: timekeepingRecords.workDate, employeeId: timekeepingRecords.employeeId, key: timekeepingRecords.externalEmployeeKey, job: timekeepingRecords.externalJob, punchIn: timekeepingRecords.punchIn, punchOut: timekeepingRecords.punchOut, hours: timekeepingRecords.hours, first: employees.firstName, last: employees.lastName, preferred: employees.preferredName })
     .from(timekeepingRecords)
     .leftJoin(employees, eq(employees.id, timekeepingRecords.employeeId))
-    .where(and(eq(timekeepingRecords.organizationId, organizationId), inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, from), lte(timekeepingRecords.workDate, to)));
+    .where(and(eq(timekeepingRecords.organizationId, organizationId), inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, addDaysStr(from, -1)), lte(timekeepingRecords.workDate, addDaysStr(to, 1))));
   const empIds = [...new Set(tk.map((t) => t.employeeId).filter((x): x is string => !!x))];
   const mainJob = new Map<string, string>();
   for (let i = 0; i < empIds.length; i += 1000)
@@ -168,7 +169,13 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
       if (r.primary || !mainJob.has(r.e)) mainJob.set(r.e, r.p);
 
   const tz = new Map(facs.map((f) => [f.id, f.timezone]));
-  for (const p of tk) {
+  // A lunch clock-out splits one shift into segments: join them so the shift is counted once,
+  // dated and placed by its first clock-in (a night shift's after-midnight half stays with it).
+  const done = tk.filter((p) => p.facilityId && p.punchIn && p.punchOut && p.hours !== null);
+  const shifts = chainSegments(done, (p) => ({ person: p.employeeId ?? `k:${p.key ?? ""}`, in: p.punchIn!, out: p.punchOut }))
+    .map((c) => ({ ...c[0], punchOut: c[c.length - 1].punchOut, hours: String(c.reduce((a, p) => a + Number(p.hours), 0)) }))
+    .filter((p) => p.date >= from && p.date <= to);
+  for (const p of shifts) {
     if (!p.facilityId || !p.punchIn || !p.punchOut || p.hours === null) continue;
     const groups = groupsByFac.get(p.facilityId);
     if (!groups) continue;
