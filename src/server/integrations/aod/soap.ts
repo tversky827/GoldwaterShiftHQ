@@ -188,28 +188,41 @@ export function aodTimestamp(ts: string, timeZone: string): Date | null {
   return new Date(base.getTime() + Number(m[4] ?? 0) * 1000);
 }
 
+/** A clock-in with no clock-out for this long is a missed punch: the next punch starts a new shift. */
+export const MAX_OPEN_MS = 18 * 3_600_000;
+
 /**
  * Turns raw punches into worked segments (in -> out) per employee.
- * Explicit In (3) / Out (4) and the start/end-of-shift flags win; a plain
- * punch (0, 1) alternates in/out; transfers, access and unknown types don't
- * open or close a segment. An unmatched In becomes a segment without an out
- * time (shown as a missing punch); an unmatched Out is dropped.
+ * Explicit In (3) / Out (4) and the start/end-of-shift flags win; "not start of shift" (1024)
+ * never opens a segment. A plain punch (0, 1) alternates in/out, so its meaning depends on the
+ * punches before it: a list that starts mid-shift would pair every punch the wrong way round
+ * (time off read as a shift, lunch read as work). To avoid that:
+ *  - a punch more than MAX_OPEN_MS after an open clock-in starts a new shift (a gap that long,
+ *    such as a day off, is a clean starting point), and
+ *  - before the first such point, the reading with fewer impossible segments (under an hour,
+ *    i.e. a lunch read as work, or over 16 h) wins.
+ * Callers should pass a week of earlier punches as context and keep only the segments they need.
+ * An unmatched In becomes a segment without an out time (shown as a missing punch); an
+ * unmatched Out is dropped. Transfers, access and unknown types don't open or close a segment.
  */
 export function pairTransactions(rows: Node[], timeZone: string): AttendanceRecord[] {
-  type P = { key: string; filekey: string; at: Date; raw: string; facility?: string; jobTitle?: string; department?: string; kind: "in" | "out" | "toggle" | "ignore" };
+  type P = { key: string; filekey: string; at: Date; raw: string; facility?: string; jobTitle?: string; department?: string; kind: "in" | "out" | "toggle" | "notstart" | "ignore" };
   const punches: P[] = [];
+  const seen = new Set<string>();
   for (const r of rows) {
     const at = aodTimestamp(text(r.TimeStamp), timeZone);
     if (!at) continue;
     const t = Number(text(r.TransType) || "0");
     const base = t & 255;
-    const kind: P["kind"] = t & 256 || base === 3 ? "in" : t & 512 || base === 4 ? "out" : base === 0 || base === 1 || base === 99 ? "toggle" : "ignore";
+    const kind: P["kind"] = t & 256 || base === 3 ? "in" : t & 512 || base === 4 ? "out" : base === 0 || base === 1 || base === 99 ? (t & 1024 ? "notstart" : "toggle") : "ignore";
+    const dedupe = `${text(r.Filekey)}|${text(r.EmpID)}|${text(r.TimeStamp)}|${t}`;
+    if (seen.has(dedupe)) continue; // overlapping fetches
+    seen.add(dedupe);
     const wg = parseAodWorkgroup(text(r.WGDescr));
     punches.push({ key: text(r.EmpID) || text(r.Filekey), filekey: text(r.Filekey), at, raw: text(r.TimeStamp), facility: wg.facility, jobTitle: wg.jobTitle, department: wg.department, kind });
   }
   const byEmp = new Map<string, P[]>();
   for (const p of punches) if (p.kind !== "ignore") byEmp.set(p.filekey || p.key, [...(byEmp.get(p.filekey || p.key) ?? []), p]);
-  const out: AttendanceRecord[] = [];
   const seg = (a: P, b?: P): AttendanceRecord => ({
     id: crypto.createHash("sha256").update(`aod|${a.filekey}|${a.raw}`).digest("hex").slice(0, 24),
     aodEmployeeKey: a.key,
@@ -222,22 +235,45 @@ export function pairTransactions(rows: Node[], timeZone: string): AttendanceReco
     hours: b ? Math.round(((b.at.getTime() - a.at.getTime()) / 3_600_000) * 100) / 100 : undefined,
     isMock: false,
   });
-  for (const list of byEmp.values()) {
-    list.sort((a, b) => a.at.getTime() - b.at.getTime());
+  /** Pairs one person's punches; `skipFirst` reads the first plain punch as a clock-out. */
+  const pairList = (list: P[], skipFirst: boolean) => {
+    const out: AttendanceRecord[] = [];
     let open: P | null = null;
+    let anchored = false; // reached a clean starting point
+    let bad = 0; // impossible segments before it
+    let first = true;
     for (const p of list) {
+      if (open && p.at.getTime() - open.at.getTime() > MAX_OPEN_MS) {
+        out.push(seg(open)); // missed clock-out
+        open = null;
+        anchored = true;
+      }
+      if (!open && !anchored && out.length === 0 && first && p.kind === "toggle" && skipFirst) {
+        first = false;
+        continue; // read as the end of a shift that started before this list
+      }
+      first = false;
       const isIn = p.kind === "in" || (p.kind === "toggle" && !open);
+      if (p.kind === "in" || p.kind === "out") anchored = true;
       if (isIn) {
         if (open) out.push(seg(open)); // previous In never closed
         open = p;
-      } else if (open) {
-        // Guard against nonsense (e.g. a 3-day "shift" from a forgotten punch).
-        if (p.at.getTime() - open.at.getTime() <= 24 * 3_600_000) out.push(seg(open, p));
-        else out.push(seg(open));
+      } else if (open && p.kind !== "in") {
+        const h = (p.at.getTime() - open.at.getTime()) / 3_600_000;
+        if (!anchored && (h < 1 || h > 16)) bad++;
+        out.push(seg(open, p));
         open = null;
-      }
+      } else if (!open && !anchored && p.kind === "toggle") bad++;
     }
     if (open) out.push(seg(open));
+    return { out, bad };
+  };
+  const out: AttendanceRecord[] = [];
+  for (const list of byEmp.values()) {
+    list.sort((a, b) => a.at.getTime() - b.at.getTime());
+    const a = pairList(list, false);
+    const b = pairList(list, true);
+    out.push(...(b.bad < a.bad ? b.out : a.out));
   }
   // A shift split by a lunch clock-out is dated by its first clock-in (a night shift's
   // after-midnight half belongs to the evening it started).
@@ -321,6 +357,21 @@ export class AodSoapClient implements AodSource {
 
   async fetchEmployees(): Promise<AodEmployee[]> {
     return asArray(await this.call("getAllEmployeesList")).map(mapAodEmployee);
+  }
+
+  /** Raw punches for the calendar days from..to (AOD local dates; current and previous pay periods only). */
+  async fetchPunches(from: Date, to: Date): Promise<Node[]> {
+    const queries = await this.hyperQueryNames();
+    const q = chooseHyperQuery(queries, this.c.hyperQuery);
+    if (!q) throw new Error(`Set AOD_HYPERQUERY to the AOD saved list that includes every employee. Available: ${queries.join(", ") || "(none)"}.`);
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: this.c.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    const rows = asArray(await this.call("extractRangedTransactionsUsingHyperQuery", { HyperQueryName: q, DateRangeEnum: { enum: "drCustom", type: "TDateRangeEnum" }, MinDate: day(from), MaxDate: day(to) }));
+    // Keep only what pairing needs (the replies carry every employee field).
+    return rows.map((r) => ({ EmpID: text(r.EmpID), Filekey: text(r.Filekey), TimeStamp: text(r.TimeStamp), TransType: text(r.TransType), WGDescr: text(r.WGDescr) }));
+  }
+
+  pairPunches(rows: Node[]): AttendanceRecord[] {
+    return pairTransactions(rows, this.c.timeZone);
   }
 
   /** Worked segments between two dates (AOD returns only the current and previous pay periods). */

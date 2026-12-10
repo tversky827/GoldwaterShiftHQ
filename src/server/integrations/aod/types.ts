@@ -39,4 +39,7 @@ export interface AodSource {
   testConnection(): Promise<ConnectionTestResult>;
   fetchEmployees(): Promise<AodEmployee[]>;
   fetchAttendance(from: Date, to: Date): Promise<AttendanceRecord[]>;
+  /** Live AOD only: raw punches for the local days from..to (compact rows), and pairing them. */
+  fetchPunches?(from: Date, to: Date): Promise<Record<string, unknown>[]>;
+  pairPunches?(rows: Record<string, unknown>[]): AttendanceRecord[];
 }
