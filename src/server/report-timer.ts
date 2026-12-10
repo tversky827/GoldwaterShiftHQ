@@ -1,7 +1,8 @@
 /**
- * Sends scheduled report emails on time, even when nobody is using the app (e.g. early on a
- * Sunday): a timer on each server checks every 5 minutes. Several servers are fine; each
- * report is claimed before it's sent (see report-subscriptions.ts).
+ * The background timer: every 5 minutes, even when nobody is using the app (e.g. overnight),
+ * it sends scheduled report emails that are due, starts the Attendance on Demand / Paycor
+ * syncs that are due and checks the census mailbox (integration-schedule.ts). Several servers are fine; each report is
+ * claimed before it's sent, and an AOD sync refuses to start while another is running.
  */
 import { log } from "./log";
 
@@ -16,7 +17,12 @@ export function startReportTimer() {
     try {
       const { getDb } = await import("@/db");
       const { runReportSubscriptions } = await import("./report-subscriptions");
-      const r = await runReportSubscriptions(await getDb());
+      const db = await getDb();
+      // Syncs can take minutes; they don't hold up the report emails.
+      const sched = await import("./integration-schedule");
+      void sched.runDueSyncs(db);
+      await sched.readCensusIfDue(db);
+      const r = await runReportSubscriptions(db);
       if (r.due) log.info("report_subscriptions.run", r);
     } catch (e) {
       log.error("report_subscriptions.run_failed", { message: (e as Error)?.message });
@@ -25,5 +31,7 @@ export function startReportTimer() {
     }
   };
   g.__gshqReportTimer = setInterval(tick, EVERY_MS);
+  // First check a minute after start-up (not five), so a restart never delays an overdue sync for long.
+  setTimeout(tick, 60_000).unref?.();
   g.__gshqReportTimer.unref?.();
 }
