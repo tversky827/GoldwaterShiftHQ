@@ -8,9 +8,11 @@
  *              counts toward a group if its job (the AOD job title, else the person's main job type) is
  *              that job type or fills it (RN and LPN fill Nurse; desk nursing roles don't).
  *   Shifts     Four columns: AM, PM, 6-10, NOC. Budget shifts map by name, else by start time.
- *              Punches bucket by clock-in time: AM 5:00-11:59a, PM 12:00-4:59p, evening/overnight is
- *              6-10 when the punch is 6 h or shorter, else NOC. Hours in a shift the building doesn't run
- *              (no budget) fold into its nearest real shift by start time.
+ *              Shifts worked go by clock-in time, the way the owner's file does (it matched 3,603 of
+ *              its 3,606 shifts): before noon AM; noon-4:59p PM, or NOC when longer than 10 h (a
+ *              double into the night); from 5p, 6-10 when it ends by midnight and is 7 h or less, else
+ *              NOC. When the building doesn't run that shift: AM -> PM -> 6-10 -> NOC; PM -> 6-10 -> AM
+ *              -> NOC; 6-10 -> PM -> NOC -> AM; NOC -> 6-10 -> PM -> AM.
  *   Budget     Staffing budget in force that day: people x paid hours of the shift.
  *   Actual     Clocked hours from Attendance on Demand for punches with that work date. People still
  *              clocked in aren't counted until they clock out.
@@ -28,7 +30,6 @@ import type { Actor } from "./rbac/access";
 import { context } from "./reports";
 
 export const BUCKETS = ["AM", "PM", "6–10", "NOC"] as const;
-const BUCKET_START = [6 * 60, 14 * 60, 18 * 60, 22 * 60]; // fallback starts when a building has no such shift
 /** Hourly rates for the dollar estimate, by job type code. Override with DAILY_LABOR_RATES="CNA=27,Nurse=42". */
 function rates(): Map<string, number> {
   const raw = process.env.DAILY_LABOR_RATES ?? "CNA=27,Nurse=42";
@@ -46,10 +47,6 @@ const toMin = (t: string) => {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + (m || 0);
 };
-const circ = (a: number, b: number) => {
-  const d = Math.abs(a - b) % 1440;
-  return Math.min(d, 1440 - d);
-};
 
 /** Bucket for a budget shift template: by name first, else start time and length. */
 export function bucketForTemplate(t: { code: string; name: string; startTime: string; endTime: string }) {
@@ -66,6 +63,16 @@ export function bucketForTime(inMin: number, hours: number | null) {
   if (inMin >= 5 * 60 && inMin < 12 * 60) return 0;
   if (inMin >= 12 * 60 && inMin < 17 * 60) return 1;
   return hours !== null && hours <= 6 ? 2 : 3;
+}
+/**
+ * Column for a worked shift: clock-in minute (local), hours, whether it ended on the same day, and
+ * which columns the building runs (has budget for) that day. See the header for the rule.
+ */
+export function bucketForPunch(inMin: number, hours: number, sameDay: boolean, runs: (b: number) => boolean) {
+  const pick = (...order: number[]) => order.find(runs) ?? order[0];
+  if (inMin < 12 * 60) return pick(0, 1, 2, 3);
+  if (inMin < 17 * 60) return hours > 10 && runs(3) ? 3 : pick(1, 2, 0, 3);
+  return sameDay && hours <= 7 ? pick(2, 1, 3, 0) : pick(3, 2, 1, 0);
 }
 
 export interface AuditCell {
@@ -129,13 +136,6 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
   const tplById = new Map(tpls.map((t) => [t.id, { ...t, bucket: bucketForTemplate(t), hours: paidHours(t.startTime, t.endTime, t.unpaidBreakMinutes) }]));
   const groupsByFac = new Map<string, Set<string>>();
   for (const b of budget) if (b.count > 0) (groupsByFac.get(b.facilityId) ?? groupsByFac.set(b.facilityId, new Set()).get(b.facilityId)!).add(b.positionId);
-  // Bucket start time per building (for folding hours into the nearest real shift).
-  const startOf = new Map<string, number[]>();
-  for (const f of facs) {
-    const st = [...BUCKET_START];
-    for (const t of tplById.values()) if (t.facilityId === f.id && budget.some((b) => b.shiftId === t.id && b.count > 0)) st[t.bucket] = toMin(t.startTime);
-    startOf.set(f.id, st);
-  }
 
   const raw: Raw = new Map();
   const get = (k: string) => raw.get(k) ?? raw.set(k, { actual: [0, 0, 0, 0], budget: [0, 0, 0, 0], length: [0, 0, 0, 0], people: [] }).get(k)!;
@@ -186,13 +186,9 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
     const hours = Number(p.hours);
     const inMin = toMin(localTime(p.punchIn, tz.get(p.facilityId)!));
     const x = get(`${p.date}|${p.facilityId}|${group}`);
-    let bucket = bucketForTime(inMin, hours);
-    if (!x.budget[bucket]) {
-      // Fold into the nearest shift this building runs for this group that day.
-      const st = startOf.get(p.facilityId)!;
-      const run = [0, 1, 2, 3].filter((i) => x.budget[i] > 0);
-      if (run.length) bucket = run.reduce((best, i) => (circ(inMin, st[i]) < circ(inMin, st[best]) ? i : best), run[0]);
-    }
+    const zone = tz.get(p.facilityId)!;
+    const anyRun = x.budget.some((b) => b > 0);
+    const bucket = bucketForPunch(inMin, hours, localDate(p.punchOut, zone) === localDate(p.punchIn, zone), (b) => !anyRun || x.budget[b] > 0);
     x.actual[bucket] += hours;
     if (withPeople === p.date) {
       const name = p.employeeId ? `${p.preferred ?? p.first ?? ""} ${p.last ?? ""}`.trim() : `Not matched (#${p.key ?? "?"})`;
@@ -211,12 +207,9 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
     const zone = tz.get(a.facilityId)!;
     const inMin = toMin(localTime(a.clockIn, zone));
     const x = get(`${a.workDate}|${a.facilityId}|${group}`);
-    let bucket = bucketForTime(inMin, a.hours);
-    if (!x.budget[bucket]) {
-      const st = startOf.get(a.facilityId)!;
-      const run = [0, 1, 2, 3].filter((i) => x.budget[i] > 0);
-      if (run.length) bucket = run.reduce((best, i) => (circ(inMin, st[i]) < circ(inMin, st[best]) ? i : best), run[0]);
-    }
+    const anyRun = x.budget.some((b) => b > 0);
+    const sameDay = a.clockOut ? localDate(a.clockOut, zone) === localDate(a.clockIn, zone) : inMin + a.hours * 60 < 1440;
+    const bucket = bucketForPunch(inMin, a.hours, sameDay, (b) => !anyRun || x.budget[b] > 0);
     x.actual[bucket] += a.hours;
     if (withPeople === a.workDate) {
       const t = (d: Date | null) => (d ? localTime(d, zone).replace(/^0?(\d+):(\d\d)$/, (_m, h: string, mm: string) => `${((Number(h) + 11) % 12) + 1}:${mm}${Number(h) < 12 ? "a" : "p"}`) : "");

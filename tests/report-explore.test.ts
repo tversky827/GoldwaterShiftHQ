@@ -124,7 +124,7 @@ describe("daily labor audit", () => {
   });
 
   it("shows actual vs budget by building and shift, per job type, with a 7-day column and who worked", async () => {
-    const { dailyLaborReport, bucketForTemplate, bucketForTime } = await import("@/server/report-daily");
+    const { dailyLaborReport, bucketForTemplate, bucketForTime, bucketForPunch } = await import("@/server/report-daily");
     const r = await dailyLaborReport(db, corp, { date: addDaysStr(W, 1), facilityIds: [mgr.id] });
     const rn = r.sections.find((s) => s.jobId === rnId)!;
     expect(rn.title).toMatch(/^RNs/);
@@ -157,5 +157,19 @@ describe("daily labor audit", () => {
     expect(bucketForTime(17 * 60 + 55, 4)).toBe(2);
     expect(bucketForTime(17 * 60 + 55, 12)).toBe(3);
     expect(bucketForTime(5 * 60 + 47, 12)).toBe(0);
+    // Worked shifts follow the owner's file (cases taken from it). 12-hour building: AM, 6-10, NOC.
+    const twelve = (b: number) => b !== 1;
+    const eight = (b: number) => b !== 2; // AM, PM, NOC
+    const m = (h: number, mm = 0) => h * 60 + mm;
+    expect(bucketForPunch(m(4, 46), 8.2, true, eight)).toBe(0); // early clock-in for a 5 a.m. shift
+    expect(bucketForPunch(m(1, 40), 12.6, true, eight)).toBe(0); // NOC + AM double
+    expect(bucketForPunch(m(12), 5.95, true, twelve)).toBe(2); // afternoon short shift -> 6-10
+    expect(bucketForPunch(m(14, 5), 15.5, false, twelve)).toBe(3); // afternoon into the night -> NOC
+    expect(bucketForPunch(m(14, 8), 11.5, false, eight)).toBe(3); // PM + NOC double -> NOC
+    expect(bucketForPunch(m(13, 50), 8, true, eight)).toBe(1); // normal PM
+    expect(bucketForPunch(m(18, 1), 3.9, true, twelve)).toBe(2); // 6-10
+    expect(bucketForPunch(m(18), 5.8, false, twelve)).toBe(3); // past midnight -> NOC
+    expect(bucketForPunch(m(17, 30), 4, true, eight)).toBe(1); // no 6-10 here -> PM
+    expect(bucketForPunch(m(17), 12, false, twelve)).toBe(3);
   });
 });
