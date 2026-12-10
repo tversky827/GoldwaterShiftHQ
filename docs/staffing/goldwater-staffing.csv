@@ -35,7 +35,7 @@ Pontiac,CNA,AM 12,6:00 AM,6:00 PM,8,All,
 Pontiac,CNA,6-10,6:00 PM,10:00 PM,3,All,
 Pontiac,CNA,NOC 12,6:00 PM,6:00 AM,4,All,
 Pontiac,Nurse,AM 12,6:00 AM,6:00 PM,3,All,"RN, LPN"
-Pontiac,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Pontiac,Nurse,NOC 4,6:00 PM,10:00 PM,1,All,"RN, LPN"
 Pontiac,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
 Princeton,CNA,Evening 8,1:30 PM,9:30 PM,6,All,
 Princeton,CNA,Day 8,5:30 AM,1:30 PM,7,All,
@@ -45,7 +45,7 @@ Princeton,Nurse,NOC 12,6:00 PM,6:00 AM,2,All,"RN, LPN"
 Roseville,CNA,AM 12,6:00 AM,6:00 PM,4,All,
 Roseville,CNA,NOC 12,6:00 PM,6:00 AM,3,All,
 Roseville,Nurse,AM 12,6:00 AM,6:00 PM,2,All,"RN, LPN"
-Roseville,Nurse,6-10,6:00 PM,10:00 PM,1,All,"RN, LPN"
+Roseville,Nurse,NOC 7,6:00 PM,1:00 AM,1,All,"RN, LPN"
 Roseville,Nurse,NOC 12,6:00 PM,6:00 AM,1,All,"RN, LPN"
 Spring Valley,CNA,Night 8,10:00 PM,6:00 AM,4,All,
 Spring Valley,CNA,Evening 8,2:00 PM,10:00 PM,7,All,

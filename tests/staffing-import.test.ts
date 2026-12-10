@@ -66,6 +66,19 @@ describe("staffing import", () => {
     expect(after.filter((r) => r.positionId === nurse.id).reduce((n, r) => n + r.requiredCount, 0)).toBe(2 * 7);
   });
 
+  it("keeps a nurse \"NOC 4\" apart from a CNA \"6-10\" at the same times, so each counts in its own column", async () => {
+    const { bucketForTemplate } = await import("@/server/report-daily");
+    const corp = await actorFor(db, "corporate@demo.test");
+    const mgr = await facilityByCode(db, "MGR");
+    const h = ["Facility", "Job type", "Shift", "Start", "End", "People", "Days", "Filled by"];
+    await importStaffing(db, corp, ctxFor(corp), rowsFromTable([h, ["MGR", "CNA", "6-10", "6p", "10p", "1", "All", ""], ["MGR", "Nurse", "NOC 4", "6p", "10p", "1", "All", "RN, LPN"]]).rows);
+    const st = (await db.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, mgr.id))).filter((s) => s.startTime.startsWith("18:00") && s.endTime.startsWith("22:00"));
+    expect(st.map((s) => bucketForTemplate({ ...s, startTime: s.startTime.slice(0, 5), endTime: s.endTime.slice(0, 5) })).sort()).toEqual([2, 3]);
+    // Importing again creates nothing new.
+    const again = await importStaffing(db, corp, ctxFor(corp), rowsFromTable([h, ["MGR", "CNA", "6-10", "6p", "10p", "1", "All", ""], ["MGR", "Nurse", "NOC 4", "6p", "10p", "1", "All", "RN, LPN"]]).rows);
+    expect(again.counts.shiftsCreated).toBe(0);
+  });
+
   it("rejects unknown facilities, duplicate rows and non-administrators", async () => {
     const corp = await actorFor(db, "corporate@demo.test");
     const sched = await actorFor(db, "scheduler@demo.test");

@@ -26,8 +26,11 @@ import { WEEK_START_DAY } from "./schedules";
 import { audit, type AuditContext } from "../audit";
 import { AppError } from "../errors";
 import { hasOrgWide, type Actor } from "../rbac/access";
+import { bucketForTemplate } from "../report-daily";
 
 export const STANDARD_BUDGET_NAME = "Standard staffing";
+/** A row's shift: its times plus the Daily labor column its name puts it in. */
+const shiftKey = (r: { shift: string; start: string; end: string }) => `${r.start}|${r.end}|${bucketForTemplate({ code: "", name: r.shift, startTime: r.start, endTime: r.end })}`;
 
 export interface StaffingRow {
   line: number;
@@ -253,14 +256,18 @@ export async function importStaffing(db: Db, actor: Actor, ctx: AuditContext, ro
       const f = facRows.find((x) => x.id === fid)!;
       const mine = rows.filter((r) => facOf(r.facility)!.id === fid);
       counts.facilities++;
-      // Shift templates, matched by time.
+      // Shift templates, matched by time and report column: a nurse "NOC 4" and a CNA "6-10" at the
+      // same times are kept apart, so Daily labor counts each in the column its name says.
       const st = await tx.select().from(shiftTemplates).where(eq(shiftTemplates.facilityId, fid));
       const codes = new Set(st.map((s) => s.code));
       const shiftFor = new Map<string, string>();
+      const col = (t: { code: string; name: string; startTime: string; endTime: string }) => bucketForTemplate({ ...t, startTime: t.startTime.slice(0, 5), endTime: t.endTime.slice(0, 5) });
       for (const r of mine) {
-        const key = `${r.start}|${r.end}`;
+        const key = shiftKey(r);
         if (shiftFor.has(key)) continue;
-        let s = st.find((x) => x.startTime.slice(0, 5) === r.start && x.endTime.slice(0, 5) === r.end);
+        const want = col({ code: "", name: r.shift, startTime: r.start, endTime: r.end });
+        const same = st.filter((x) => x.startTime.slice(0, 5) === r.start && x.endTime.slice(0, 5) === r.end);
+        let s = same.find((x) => col(x) === want);
         if (!s) {
           [s] = await tx.insert(shiftTemplates).values({ facilityId: fid, code: codeFrom(r.shift, codes), name: r.shift.slice(0, 40), startTime: r.start, endTime: r.end, unpaidBreakMinutes: 0, sortOrder: st.length, createdBy: actor.userId, updatedBy: actor.userId }).returning();
           st.push(s);
@@ -281,7 +288,7 @@ export async function importStaffing(db: Db, actor: Actor, ctx: AuditContext, ro
         if (Object.keys(patch).length) await tx.update(staffingBudgetTemplates).set(patch).where(eq(staffingBudgetTemplates.id, tpl.id));
       }
       const want = new Map<string, number>();
-      for (const r of mine) for (const d of r.days) want.set(`${posOf(r.jobType)!.id}|${shiftFor.get(`${r.start}|${r.end}`)}|${d}`, r.people);
+      for (const r of mine) for (const d of r.days) want.set(`${posOf(r.jobType)!.id}|${shiftFor.get(shiftKey(r))}|${d}`, r.people);
       const existing = await tx.select().from(staffingBudgetRequirements).where(and(eq(staffingBudgetRequirements.templateId, tpl.id), sql`${staffingBudgetRequirements.unitId} is null`));
       const seen = new Set<string>();
       for (const e of existing) {
