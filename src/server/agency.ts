@@ -9,6 +9,14 @@
  *   CHARGE (hourly bill rate), NET_CHARGE (shift total), WORKER_ID, WORKER_NAME (may be
  *   "****MASKED****"), WORKER_REQUIREMENT (CNA, LVN, RN...)
  *
+ * Clipboard's portal "consolidated" shift export is read too (owner, 2026-12-10, for history):
+ *   "Facility Name","Work Date","Clock In","Lunch In","Lunch Out","Clock Out","Hours",
+ *   "Charge per Hour","Total Charge","Professional ID","Professional Name","Professional Type",...
+ * with times only (HH:MM) and overnight shifts SPLIT AT MIDNIGHT into two rows (the second one
+ * starts 00:00 the next day). The halves are joined back into one shift dated by its start, as in
+ * the Hex file. Professional ID = Hex WORKER_ID, so both files give the same worker key, and a
+ * name learnt from the export is kept when a later Hex file masks it.
+ *
  * Only worked (verified) shifts are in it today; booked/cancelled shifts and real names come
  * once Clipboard adds them. A newer file for the same building and day replaces that day's rows,
  * so a corrected or completed file wins.
@@ -46,9 +54,11 @@ export interface AgencyRow {
 const REQUIRED = ["WORKPLACE_NAME", "SHIFT_STARTS_AT_LOCAL_TIME", "CLOCK_IN_AT_LOCAL_TIME", "CLOCK_OUT_AT_LOCAL_TIME", "SHIFT_LENGTH", "WORKER_ID", "WORKER_REQUIREMENT"];
 
 /** True when a CSV looks like Clipboard's Verified Shifts file. */
+const EXPORT_REQUIRED = ["FACILITY NAME", "WORK DATE", "CLOCK IN", "CLOCK OUT", "HOURS", "PROFESSIONAL ID", "PROFESSIONAL TYPE"];
+
 export function isAgencyCsv(text: string) {
-  const head = text.replace(/^﻿/, "").split(/\r?\n/, 1)[0]?.toUpperCase() ?? "";
-  return REQUIRED.every((c) => head.includes(c));
+  const head = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0]?.toUpperCase() ?? "";
+  return REQUIRED.every((c) => head.includes(c)) || EXPORT_REQUIRED.every((c) => head.includes(c));
 }
 
 const localStamp = (s: string | undefined) => {
@@ -63,7 +73,8 @@ const num = (s: string | undefined) => {
 export function parseAgencyCsv(text: string): { rows: AgencyRow[]; problems: string[] } {
   const all = parseCsv(text);
   if (!all.length) throw new AppError("That file is empty.");
-  const head = all[0].map((h) => h.trim().toUpperCase());
+  const head = all[0].map((h) => h.replace(/^\uFEFF/, "").trim().toUpperCase());
+  if (EXPORT_REQUIRED.every((c) => head.includes(c))) return parseClipboardExport(all, head);
   const missing = REQUIRED.filter((c) => !head.includes(c));
   if (missing.length) throw new AppError(`This doesn't look like Clipboard's Verified Shifts file (missing ${missing.join(", ")}).`);
   const col = (r: string[], name: string) => {
@@ -102,6 +113,76 @@ export function parseAgencyCsv(text: string): { rows: AgencyRow[]; problems: str
   });
   return { rows, problems };
 }
+
+const addDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const hhmm = (s: string | undefined) => {
+  const m = (s ?? "").trim().match(/^(\d{1,2}):(\d{2})/);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+};
+
+/** Clipboard's portal export: joins the two halves of each overnight shift (split at midnight). */
+function parseClipboardExport(all: string[][], head: string[]): { rows: AgencyRow[]; problems: string[] } {
+  const col = (r: string[], name: string) => {
+    const i = head.indexOf(name);
+    return i < 0 ? undefined : r[i]?.trim();
+  };
+  type Piece = AgencyRow & { inT: string; outT: string; pieces: number };
+  const pieces: Piece[] = [];
+  const problems: string[] = [];
+  all.slice(1).forEach((r, i) => {
+    if (r.every((c) => !c?.trim())) return;
+    const workplace = col(r, "FACILITY NAME") ?? "";
+    const workDate = (col(r, "WORK DATE") ?? "").slice(0, 10);
+    const inT = hhmm(col(r, "CLOCK IN"));
+    const outT = hhmm(col(r, "CLOCK OUT"));
+    const hours = num(col(r, "HOURS"));
+    const workerKey = col(r, "PROFESSIONAL ID") ?? "";
+    const role = (col(r, "PROFESSIONAL TYPE") ?? "").toUpperCase();
+    if (!workplace || !/^\d{4}-\d{2}-\d{2}$/.test(workDate) || !inT || !outT || hours === null || hours < 0 || hours > 24 || !workerKey || !role) {
+      problems.push(`Line ${i + 2} skipped (missing building, date, times, hours, worker or role).`);
+      return;
+    }
+    // Times are on the work date; a clock-out (or break) earlier than the clock-in is the next morning.
+    const stamp = (t: string | null) => (t ? `${t < inT ? addDay(workDate) : workDate} ${t}` : null);
+    const name = col(r, "PROFESSIONAL NAME") ?? "";
+    pieces.push({
+      workplace,
+      workDate,
+      inT,
+      outT,
+      pieces: 1,
+      clockIn: `${workDate} ${inT}`,
+      clockOut: outT === "00:00" && inT !== "00:00" ? `${addDay(workDate)} 00:00` : stamp(outT),
+      lunchOut: stamp(hhmm(col(r, "LUNCH IN"))),
+      lunchIn: stamp(hhmm(col(r, "LUNCH OUT"))),
+      hours,
+      rate: num(col(r, "CHARGE PER HOUR")),
+      charge: num(col(r, "TOTAL CHARGE")),
+      workerKey,
+      workerName: !name || /mask/i.test(name) || /^\*+$/.test(name) ? null : name,
+      role,
+    });
+  });
+  // Join "... -> 00:00" on day D with "00:00 -> ..." on D+1 (same worker, building and role).
+  const key = (p: Piece, d: string) => `${p.workerKey}|${p.workplace}|${p.role}|${d}`;
+  const starts = new Map<string, Piece>();
+  for (const p of pieces) if (p.inT === "00:00") starts.set(key(p, p.workDate), p);
+  const used = new Set<Piece>();
+  const rows: AgencyRow[] = [];
+  for (const p of pieces) {
+    if (used.has(p)) continue;
+    const next = p.outT === "00:00" && p.inT !== "00:00" ? starts.get(key(p, addDay(p.workDate))) : undefined;
+    if (next && !used.has(next)) {
+      used.add(next);
+      const hours = Math.round((p.hours + next.hours) * 100) / 100;
+      const charge = p.charge === null && next.charge === null ? null : Math.round(((p.charge ?? 0) + (next.charge ?? 0)) * 100) / 100;
+      rows.push({ ...strip(p), clockOut: next.clockOut, lunchOut: p.lunchOut ?? next.lunchOut, lunchIn: p.lunchIn ?? next.lunchIn, hours, charge });
+    } else rows.push(strip(p));
+    used.add(p);
+  }
+  return { rows, problems };
+}
+const strip = ({ inT: _i, outT: _o, pieces: _p, ...r }: AgencyRow & { inT: string; outT: string; pieces: number }): AgencyRow => r;
 
 const norm = (s: string) => s.toLowerCase().replace(/\bof\b/g, "").replace(/[^a-z0-9]+/g, "");
 const ROLE_SYNONYMS: Record<string, string> = { LVN: "lpn", "LPN/LVN": "lpn", CNA: "cna", RN: "rn", CMA: "cma", NA: "cna" };
@@ -169,6 +250,16 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
       charge: r.charge === null ? null : r.charge.toFixed(2),
       sourceRef,
     });
+  }
+  // Hex masks names: keep a name already learnt for the same worker (e.g. from Clipboard's export).
+  const nameless = [...new Set(values.filter((v) => !v.workerName).map((v) => v.workerKey))];
+  if (nameless.length) {
+    const known = new Map<string, string>();
+    for (let i = 0; i < nameless.length; i += 500) {
+      const rows = await db.selectDistinct({ k: agencyShifts.workerKey, n: agencyShifts.workerName }).from(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), inArray(agencyShifts.workerKey, nameless.slice(i, i + 500))));
+      for (const r of rows) if (r.n) known.set(r.k, r.n);
+    }
+    for (const v of values) if (!v.workerName) v.workerName = known.get(v.workerKey) ?? null;
   }
   const days = [...new Set(values.map((v) => `${v.facilityId}|${v.workDate}`))];
   await db.transaction(async (tx) => {

@@ -35,6 +35,23 @@ describe("agency file parsing", () => {
   });
 });
 
+describe("Clipboard's portal export", () => {
+  const EXPORT = [
+    '"Facility Name","Work Date","Clock In","Lunch In","Lunch Out","Clock Out","Hours","Charge per Hour","Total Charge","Professional ID","Professional Name","Professional Type","Facility Start Date","Pay Type"',
+    '"Goldwater Care Maple Grove Health & Rehabilitation","2025-06-10","18:00","","","00:00",6,40,240,"bbbbbbbbbbbbbbbbbbbbbbb1","Pat Example","LPN","2025-01-01","Contract"',
+    '"Goldwater Care Maple Grove Health & Rehabilitation","2025-06-11","00:00","00:30","01:00","06:30",6,40,240,"bbbbbbbbbbbbbbbbbbbbbbb1","Pat Example","LPN","2025-01-01","Contract"',
+    '"Goldwater Care Maple Grove Health & Rehabilitation","2025-06-11","06:00","","","14:30",8.5,27,229.5,"bbbbbbbbbbbbbbbbbbbbbbb2","Sam Example","CNA","2025-01-01","Contract"',
+  ].join("\n");
+  it("is recognised and joins overnight halves split at midnight into one shift", () => {
+    expect(isAgencyCsv(EXPORT)).toBe(true);
+    const p = parseAgencyCsv(EXPORT);
+    expect(p.problems).toEqual([]);
+    expect(p.rows).toHaveLength(2);
+    expect(p.rows[0]).toMatchObject({ workDate: "2025-06-10", clockIn: "2025-06-10 18:00", clockOut: "2025-06-11 06:30", lunchOut: "2025-06-11 00:30", lunchIn: "2025-06-11 01:00", hours: 12, charge: 480, workerName: "Pat Example", role: "LPN" });
+    expect(p.rows[1]).toMatchObject({ workDate: "2025-06-11", clockIn: "2025-06-11 06:00", clockOut: "2025-06-11 14:30", hours: 8.5 });
+  });
+});
+
 describe("agency shifts in reports", () => {
   let db: Db;
   let orgId: string;

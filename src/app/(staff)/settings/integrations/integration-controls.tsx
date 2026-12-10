@@ -37,7 +37,7 @@ export function CheckAgencyButton() {
 
 export function UploadAgencyDialog() {
   return (
-    <FormDialog title="Upload the agency file" description="Download the CSV attached to Clipboard's daily “Verified Shifts” email (from Hex) and choose it here. A newer file for the same day replaces that day." action={uploadAgencyAction} submitLabel="Import" trigger={<Button variant="outline" size="sm">Upload file</Button>}>
+    <FormDialog title="Upload the agency file" description="Choose the CSV attached to Clipboard’s daily “Verified Shifts” email (from Hex), or a shift export downloaded from Clipboard’s website (any date range). A newer file for the same building and day replaces that day." action={uploadAgencyAction} submitLabel="Import" trigger={<Button variant="outline" size="sm">Upload file</Button>}>
       <input type="file" name="file" accept=".csv,text/csv" required className="block w-full text-[14px] file:mr-3 file:rounded-full file:border-0 file:bg-fill file:px-4 file:py-2 file:text-[14px] file:font-medium" />
     </FormDialog>
   );
