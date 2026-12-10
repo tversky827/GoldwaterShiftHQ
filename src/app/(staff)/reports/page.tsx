@@ -19,8 +19,11 @@ import { Big, Headline, ReportTable, toneFor } from "./report-ui";
 import { trendsReport, type Grain, type TrendsReport } from "@/server/report-trends";
 import { TrendsView } from "./trends-view";
 import { positionDaysReport, type PositionDaysReport } from "@/server/report-position-days";
-import { PositionDaysView, PositionPicker, ScheduleEmailButton } from "./position-days-view";
+import { PositionDaysView, PositionPicker } from "./position-days-view";
 import { configuredChannels } from "@/server/notifications";
+import { ScheduleEmailButton, type ScheduleValues } from "./schedule-email";
+import { facilityScope } from "@/server/rbac/access";
+import { WEEKDAY_NAMES } from "@/server/report-filters";
 
 /** Tabs, in the order people use them. Daily labor is the default. */
 const VIEWS = [
@@ -66,7 +69,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const tabState: FilterState = { preset: "custom", from: usp.get("from") ?? "", to: usp.get("to") ?? "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "daily" };
     const facs = (await listFacilities(db, actor)).filter((f) => f.isActive && can(actor, "reports.view", { facilityId: f.id }));
     const buildings = facs.length > 1 ? <ReportBuildings state={{ ...tabState, day: usp.get("day") || undefined }} options={{ facilities: facs.map((f) => ({ id: f.id, code: f.code, name: f.name })), departments: [], jobs: [] }} /> : null;
-    return <DailyView r={d} buildings={buildings} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={payView} />} />;
+    const names = dims.facilityIds?.length ? facs.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => f.name).join(", ") : "All buildings";
+    const schedule = can(actor, "reports.export") ? (
+      <ScheduleEmailButton
+        values={{ report: "daily", reportName: "Daily labor", params: { facilityIds: dims.facilityIds }, summary: [["Buildings", names]], frequency: "daily", recipients: [actor.email] }}
+        emailReady={configuredChannels().includes("email")}
+        anyAddress={facilityScope(actor, "reports.export") === "all"}
+      />
+    ) : null;
+    return <DailyView r={d} buildings={buildings} schedule={schedule} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={payView} />} />;
   }
 
   // No dates picked yet: last complete week (the current week's days haven't all happened).
@@ -97,6 +108,29 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const state: FilterState = { preset: "custom", from: r.period.from, to: r.period.to, fac: dims.facilityIds ?? [], dept: dims.departments ?? [], job: dims.jobs ?? [], dow: dims.weekdays ?? [], emp: null, view, grain: tr?.grain };
   const exportQuery = reportHref(state).split("?")[1];
   const canExport = can(actor, "reports.export");
+  // What "Schedule email" saves for this tab: the same buildings and filters.
+  const jobName = new Map(opts.jobs.map((j) => [j.id, j.code]));
+  const narrowed = view !== "daybyday" && view !== "trends";
+  const scheduleValues: ScheduleValues = {
+    report: view === "daybyday" ? "position_days" : view,
+    reportName: meta.label,
+    params: {
+      facilityIds: dims.facilityIds,
+      ...(pd ? { jobIds: pd.flatMap((x) => (x.job ? [x.job.id] : [])) } : {}),
+      ...(narrowed ? { jobs: dims.jobs, departments: dims.departments, weekdays: dims.weekdays } : {}),
+      ...(view === "trends" ? { grain: tr?.grain, departments: dims.departments, jobs: dims.jobs } : {}),
+    },
+    summary: [
+      ["Buildings", dims.facilityIds?.length ? opts.facilities.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => f.name).join(", ") : "All buildings"],
+      ...(pd ? [["Positions", pd.flatMap((x) => (x.job ? [x.job.code] : [])).join(", ")] as [string, string]] : []),
+      ...(view !== "daybyday" && dims.jobs?.length ? [["Job types", dims.jobs.map((id) => jobName.get(id) ?? "?").join(", ")] as [string, string]] : []),
+      ...(view !== "daybyday" && dims.departments?.length ? [["Departments", dims.departments.join(", ")] as [string, string]] : []),
+      ...(narrowed && dims.weekdays?.length ? [["Days", dims.weekdays.map((d) => WEEKDAY_NAMES[d].slice(0, 3)).join(", ")] as [string, string]] : []),
+      ...(tr ? [["Grouped", tr.grain[0].toUpperCase() + tr.grain.slice(1)] as [string, string]] : []),
+    ],
+    frequency: view === "trends" ? "monthly" : "weekly",
+    recipients: [actor.email],
+  };
 
   return (
     <div>
@@ -114,14 +148,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-start justify-end gap-2">
             <DateRange key={`${state.from}-${state.to}`} state={state} />
             {canExport && !pd && <ExportMenu query={exportQuery} showCost={payView} />}
-            {canExport && pd?.some((x) => x.job) && (
-              <ScheduleEmailButton
-                jobs={pd.flatMap((x) => (x.job ? [{ id: x.job.id, code: x.job.code }] : []))}
-                buildings={dims.facilityIds?.length ? opts.facilities.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => ({ id: f.id, name: f.name })) : null}
-                email={actor.email}
-                emailReady={configuredChannels().includes("email")}
-              />
-            )}
+            {canExport && (!pd || pd.some((x) => x.job)) && <ScheduleEmailButton values={scheduleValues} emailReady={configuredChannels().includes("email")} anyAddress={facilityScope(actor, "reports.export") === "all"} showsPay={view === "cost" || (view === "trends" && payView)} />}
             {canExport && pd?.some((x) => x.job) && (
               <Button asChild>
                 <a href={`/api/reports/export?format=xlsx&sheet=position_days&${exportQuery}`}>

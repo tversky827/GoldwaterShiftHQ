@@ -868,24 +868,35 @@ export const facilityCensus = pgTable(
 );
 
 /**
- * Scheduled report emails (owner, 2026-12-09): a person asks for a report to be emailed to
- * them on a weekday each week, covering the previous complete workweek. The report is built
- * as that person (their permissions at send time), with the Excel file attached.
+ * Scheduled report emails (owner, 2026-12-09/10): any report tab, emailed daily, weekly or
+ * monthly to chosen addresses, covering a chosen time frame relative to the send date. The
+ * report is built as the person who set it up (their permissions at send time), Excel attached.
  */
 export const reportSubscriptions = pgTable(
   "report_subscriptions",
   {
     id: id(),
     organizationId: uuid().notNull().references(() => organizations.id),
+    /** Who set it up (the report is built with their permissions). */
     userId: uuid().notNull().references(() => users.id),
-    /** Which report: "position_days" (Hours by day). */
+    /** Which report tab: daily, trends, hours, position_days, overtime, calloffs, attendance, cost. */
     report: text().notNull(),
-    /** Report settings, e.g. { jobIds: [...], facilityIds: [...] }. */
+    /** Report settings, e.g. { facilityIds, departments, jobs, weekdays, jobIds, grain }. */
     params: jsonb().notNull(),
-    /** 0 = Sunday … 6 = Saturday, in the organization's time zone. */
-    weekday: integer().notNull(),
+    /** "daily" | "weekly" | "monthly". */
+    frequency: text().notNull().default("weekly"),
+    /** Weekly: 0 = Sunday … 6 = Saturday (organization time zone). */
+    weekday: integer(),
+    /** Monthly: day of the month (1–28). */
+    dayOfMonth: integer(),
     /** Hour of the day (0–23), organization time zone. */
     hour: integer().notNull().default(7),
+    /** Time frame covered, relative to the send date (see report-subscriptions.ts RANGES). */
+    range: text().notNull().default("last_week"),
+    /** For range "last_n_days". */
+    rangeDays: integer(),
+    /** Email addresses it goes to (each gets their own copy). */
+    recipients: jsonb().$type<string[]>().notNull().default([]),
     enabled: boolean().notNull().default(true),
     nextRunAt: ts().notNull(),
     lastRunAt: ts(),
@@ -893,7 +904,15 @@ export const reportSubscriptions = pgTable(
     lastError: text(),
     ...timestamps,
   },
-  (t) => [index("report_subscriptions_due_idx").on(t.enabled, t.nextRunAt), index("report_subscriptions_user_idx").on(t.userId), check("report_subscriptions_weekday_ck", sql`${t.weekday} between 0 and 6`), check("report_subscriptions_hour_ck", sql`${t.hour} between 0 and 23`)],
+  (t) => [
+    index("report_subscriptions_due_idx").on(t.enabled, t.nextRunAt),
+    index("report_subscriptions_user_idx").on(t.userId),
+    check("report_subscriptions_weekday_ck", sql`${t.weekday} between 0 and 6`),
+    check("report_subscriptions_hour_ck", sql`${t.hour} between 0 and 23`),
+    check("report_subscriptions_dom_ck", sql`${t.dayOfMonth} between 1 and 28`),
+    check("report_subscriptions_frequency_ck", sql`${t.frequency} in ('daily', 'weekly', 'monthly')`),
+    check("report_subscriptions_range_days_ck", sql`${t.rangeDays} between 1 and 62`),
+  ],
 );
 
 export const timekeepingRecords = pgTable(

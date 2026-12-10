@@ -2,10 +2,10 @@ import { NotificationSettingsForm } from "@/components/notifications/settings-fo
 import { Card, CardBody, CardHeader } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { requireStaff } from "@/server/context";
-import { myNotificationSettings } from "@/server/notifications";
+import { configuredChannels, myNotificationSettings } from "@/server/notifications";
 import { eq } from "drizzle-orm";
 import { organizations } from "@/db/schema";
-import { can } from "@/server/rbac/access";
+import { can, facilityScope } from "@/server/rbac/access";
 import { listMySubscriptions } from "@/server/report-subscriptions";
 import { ScheduledReports } from "./scheduled-reports";
 
@@ -36,6 +36,9 @@ export default async function MyNotificationsPage() {
         rows={rows}
         timeZone={org?.tz ?? "America/Chicago"}
         canSchedule={can(actor, "reports.export")}
+        emailReady={configuredChannels().includes("email")}
+        anyAddress={facilityScope(actor, "reports.export") === "all"}
+        payView={can(actor, "pay.view")}
       />
     </div>
   );

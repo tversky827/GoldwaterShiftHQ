@@ -17,6 +17,8 @@ export interface EmailContent {
   ctaLabel?: string;
   /** Small print at the bottom (defaults to the notification-settings hint). */
   footer?: string;
+  /** A link after the small print, e.g. "Stop sending me this report". */
+  footerLink?: { label: string; href: string };
 }
 
 const C = { indigo: "#4f46e5", coral: "#ff6b5b", midnight: "#1e1b4b", muted: "#55597a", faint: "#6b6f8a", cloud: "#f4f5f8", line: "#e6e8ee" };
@@ -66,11 +68,11 @@ export function renderEmail(m: EmailContent): { html: string; text: string } {
           </td></tr>
         </table>
       </td></tr>
-      <tr><td style="padding:18px 8px 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${C.faint};">${escapeHtml(footer)}<br>Shift HQ</td></tr>
+      <tr><td style="padding:18px 8px 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${C.faint};">${escapeHtml(footer)}${m.footerLink ? `<br><a href="${escapeHtml(m.footerLink.href)}" style="color:${C.faint};text-decoration:underline;">${escapeHtml(m.footerLink.label)}</a>` : ""}<br>Shift HQ</td></tr>
     </table>
   </td></tr>
 </table>
 </body></html>`;
-  const text = `Hi ${m.firstName},\n\n${m.title}\n\n${m.body}\n\n${cta}: ${m.link}\n\n${footer}`;
+  const text = `Hi ${m.firstName},\n\n${m.title}\n\n${m.body}\n\n${cta}: ${m.link}\n\n${footer}${m.footerLink ? `\n${m.footerLink.label}: ${m.footerLink.href}` : ""}`;
   return { html, text };
 }

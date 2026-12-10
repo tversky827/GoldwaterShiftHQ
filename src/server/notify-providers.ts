@@ -35,6 +35,8 @@ export interface OutgoingMessage {
   ctaLabel?: string;
   /** Small print in emails (default: how to change notification settings). */
   footer?: string;
+  /** A link after the small print in emails. */
+  footerLink?: { label: string; href: string };
   /** Files attached to emails (ignored by texts). Keep them small: Microsoft 365 allows about 3 MB. */
   attachments?: { filename: string; contentType: string; content: Buffer }[];
 }
@@ -61,7 +63,7 @@ export function logProvider(channel: ExternalChannel): NotificationProvider {
 }
 
 /** The branded HTML email and its plain-text alternative. */
-export const emailFor = (to: Recipient, m: OutgoingMessage) => renderEmail({ firstName: to.displayName.split(" ")[0] || "there", title: m.title, body: m.body, link: m.link, ctaLabel: m.ctaLabel, footer: m.footer });
+export const emailFor = (to: Recipient, m: OutgoingMessage) => renderEmail({ firstName: to.displayName.split(" ")[0] || "there", title: m.title, body: m.body, link: m.link, ctaLabel: m.ctaLabel, footer: m.footer, footerLink: m.footerLink });
 const fromName = () => env("NOTIFY_EMAIL_FROM_NAME") ?? "Shift HQ";
 
 /** Microsoft 365: Graph `POST /users/{sender}/sendMail` with an app-only token (client credentials). */

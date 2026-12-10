@@ -24,7 +24,7 @@ const TEXT = { over: "text-critical", under: "text-accent", ok: "text-ink-2" } a
 
 type Pick = { section: AuditSection; facility: string | null; bucket: number | null };
 
-export function DailyView({ r, exportHref, tabs, buildings }: { r: DailyLaborReport; orgName?: string; exportHref: string | null; tabs: React.ReactNode; buildings?: React.ReactNode }) {
+export function DailyView({ r, exportHref, tabs, buildings, schedule }: { r: DailyLaborReport; orgName?: string; exportHref: string | null; tabs: React.ReactNode; buildings?: React.ReactNode; schedule?: React.ReactNode }) {
   const router = useRouter();
   const [focus, setFocus] = useState<"shift" | "hour">("shift");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -64,6 +64,7 @@ export function DailyView({ r, exportHref, tabs, buildings }: { r: DailyLaborRep
                 </option>
               ))}
             </Select>
+            {schedule}
             {exportHref && (
               <Button asChild>
                 <a href={exportHref}>

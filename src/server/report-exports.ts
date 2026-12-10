@@ -14,7 +14,7 @@ import { facilityScope, type Actor } from "./rbac/access";
 import { DIM_LABELS, exploreReport, type ExploreDim } from "./report-explore";
 import { laborReport, type LaborReport, type ReportFilter } from "./reports";
 
-type Cell = string | number | null;
+export type Cell = string | number | null;
 export interface Sheet {
   key: string;
   name: string;
@@ -25,7 +25,7 @@ export interface Sheet {
 export const SHEET_KEYS = ["summary", "coverage", "overtime", "open_shifts", "callouts", "not_scheduled", "no_punch", "late_early", "missed_punches", "hours_by_job", "labor_cost", "explore", "punch_detail", "shift_detail"] as const;
 export type SheetKey = (typeof SHEET_KEYS)[number];
 
-const local = (d: Date | null | undefined, tz: string) => {
+export const local = (d: Date | null | undefined, tz: string) => {
   if (!d) return "";
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).formatToParts(d).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
