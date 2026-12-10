@@ -49,8 +49,8 @@ export function buildSheets(r: LaborReport): Sheet[] {
       { header: "Scheduled vs budget", numFmt: P },
       { header: "Clocked vs scheduled", numFmt: P },
       { header: "Resident days (census)" },
+      ...r.hppdJobs.map((j) => ({ header: `${j.code} hours per patient day`, numFmt: "0.00" })),
       { header: "Nursing hours per patient day", numFmt: "0.00" },
-      { header: "Total hours per patient day", numFmt: "0.00" },
       { header: "Required openings" },
       { header: "Filled openings" },
       { header: "Fill rate", numFmt: P },
@@ -74,8 +74,8 @@ export function buildSheets(r: LaborReport): Sheet[] {
       pctCell(f.scheduledVsBudget),
       pctCell(f.clockedVsScheduled),
       f.residentDays,
+      ...r.hppdJobs.map((j) => f.hppdByJob[j.id] ?? null),
       f.nursingHppd,
-      f.totalHppd,
       f.requiredSlots,
       f.filledSlots,
       pctCell(f.fillRate),
@@ -189,8 +189,8 @@ export function attendanceSheets(a: AttendanceReport): Sheet[] {
     sheets.push({
       key: "labor_cost",
       name: "Labor cost (estimate)",
-      columns: [{ header: "Facility" }, { header: "Hours", numFmt: "0.0" }, { header: "Hours with a pay rate", numFmt: "0.0" }, { header: "Regular $", numFmt: "$#,##0.00" }, { header: "Overtime premium $", numFmt: "$#,##0.00" }, { header: "Total $", numFmt: "$#,##0.00" }],
-      rows: [...a.laborCost.facilities.map((f) => [f.facility, f.hours, f.ratedHours, f.regular, f.overtimePremium, f.total] as Cell[]), ["All", a.laborCost.totals.hours, a.laborCost.totals.ratedHours, a.laborCost.totals.regular, a.laborCost.totals.overtimePremium, a.laborCost.totals.total]],
+      columns: [{ header: "Facility" }, { header: "Hours", numFmt: "0.0" }, { header: "Hours with a pay rate", numFmt: "0.0" }, { header: "Regular $", numFmt: "$#,##0.00" }, { header: "Overtime premium $", numFmt: "$#,##0.00" }, { header: "Agency hours", numFmt: "0.0" }, { header: "Agency charges $", numFmt: "$#,##0.00" }, { header: "Total $", numFmt: "$#,##0.00" }],
+      rows: [...a.laborCost.facilities.map((f) => [f.facility, f.hours, f.ratedHours, f.regular, f.overtimePremium, f.agencyHours, f.agency, f.total] as Cell[]), ["All", a.laborCost.totals.hours, a.laborCost.totals.ratedHours, a.laborCost.totals.regular, a.laborCost.totals.overtimePremium, a.laborCost.totals.agencyHours, a.laborCost.totals.agency, a.laborCost.totals.total]],
     });
   return sheets;
 }

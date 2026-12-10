@@ -173,15 +173,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {r.departmentFilterSkipsBudget && <div className="rounded-2xl bg-fill px-4 py-3 text-[13px] text-ink-2">A department is selected, so budget hours only include budgets set up for that department (the building-wide CNA/Nurse budget isn&rsquo;t split by department).</div>}
             <Headline
               items={[
-                { label: "Over / under budget", value: `${signed(t.nursingClockedHours - t.budgetHours)} h`, sub: `${n(t.nursingClockedHours)} clocked / ${n(t.budgetHours)} budgeted h`, tone: toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours) },
-                { label: "Nursing hours per patient day", value: t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), sub: t.totalHppd === null ? "Needs the daily census" : `All jobs: ${n(t.totalHppd, 2)}` },
+                { label: "Over / under budget", value: `${signed(t.nursingClockedHours - t.budgetHours)} h`, sub: `${n(t.nursingClockedHours)} clocked${t.agencyHours ? ` (${n(t.agencyHours)} agency)` : ""} / ${n(t.budgetHours)} budgeted h`, tone: toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours) },
+                { label: "Nursing hours per patient day", value: t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), sub: t.nursingHppd === null ? "Needs the daily census" : r.hppdJobs.map((j) => `${j.code} ${t.hppdByJob[j.id] === null ? "—" : n(t.hppdByJob[j.id]!, 2)}`).join(" · ") },
                 { label: "Overtime", value: `${n(t.overtimeHours)} h`, sub: `${t.overtimePeople} ${t.overtimePeople === 1 ? "person" : "people"}`, tone: t.overtimeHours ? "over" : "ok" },
                 { label: "Schedule filled", value: t.fillRate === null ? "—" : `${n(t.fillRate)}%`, sub: t.requiredSlots ? `${n(t.filledSlots)} of ${n(t.requiredSlots)} openings` : "No schedule built" },
               ]}
             />
             <Card className="overflow-hidden">
               <ReportTable
-                head={["Building", "Budget h", "Clocked h", "Over / under", "Nursing HPPD", "All-jobs HPPD", "Overtime h", "Schedule filled"]}
+                head={["Building", "Budget h", "Clocked h", ...(t.agencyHours ? ["of which agency"] : []), "Over / under", ...r.hppdJobs.map((j) => `${j.code} HPPD`), "Nursing HPPD", "Overtime h", "Schedule filled"]}
                 rows={r.facilities.map((f) => {
                   const v = f.nursingClockedHours - f.budgetHours;
                   return {
@@ -190,19 +190,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                       f.name,
                       n(f.budgetHours),
                       n(f.nursingClockedHours),
+                      ...(t.agencyHours ? [f.agencyHours ? n(f.agencyHours) : "—"] : []),
                       f.budgetHours || f.nursingClockedHours ? <Big tone={toneFor(v, f.budgetHours)} value={`${signed(v)} h`} sub={pctOf(v, f.budgetHours)} /> : "—",
-                      f.nursingHppd === null ? "—" : <span title={`${f.censusDays} of ${r.period.days} days have a census`}>{n(f.nursingHppd, 2)}</span>,
-                      f.totalHppd === null ? "—" : n(f.totalHppd, 2),
+                      ...r.hppdJobs.map((j) => (f.hppdByJob[j.id] == null ? "—" : n(f.hppdByJob[j.id]!, 2))),
+                      f.nursingHppd === null ? "—" : <span className="font-semibold" title={`${f.censusDays} of ${r.period.days} days have a census`}>{n(f.nursingHppd, 2)}</span>,
                       f.overtimeHours ? <span className="font-semibold text-critical">{n(f.overtimeHours, 1)}</span> : "—",
                       f.requiredSlots ? `${n(f.fillRate)}%` : <span className="text-faint">No schedule</span>,
                     ],
                   };
                 })}
-                foot={r.facilities.length > 1 ? ["All buildings", n(t.budgetHours), n(t.nursingClockedHours), t.budgetHours || t.nursingClockedHours ? <Big tone={toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours)} value={`${signed(t.nursingClockedHours - t.budgetHours)} h`} sub={pctOf(t.nursingClockedHours - t.budgetHours, t.budgetHours)} /> : "—", t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), t.totalHppd === null ? "—" : n(t.totalHppd, 2), t.overtimeHours ? n(t.overtimeHours, 1) : "—", t.requiredSlots ? `${n(t.fillRate)}%` : "—"] : undefined}
+                foot={r.facilities.length > 1 ? ["All buildings", n(t.budgetHours), n(t.nursingClockedHours), ...(t.agencyHours ? [n(t.agencyHours)] : []), t.budgetHours || t.nursingClockedHours ? <Big tone={toneFor(t.nursingClockedHours - t.budgetHours, t.budgetHours)} value={`${signed(t.nursingClockedHours - t.budgetHours)} h`} sub={pctOf(t.nursingClockedHours - t.budgetHours, t.budgetHours)} /> : "—", ...r.hppdJobs.map((j) => (t.hppdByJob[j.id] == null ? "—" : n(t.hppdByJob[j.id]!, 2))), t.nursingHppd === null ? "—" : n(t.nursingHppd, 2), t.overtimeHours ? n(t.overtimeHours, 1) : "—", t.requiredSlots ? `${n(t.fillRate)}%` : "—"] : undefined}
               />
             </Card>
             <p className="text-[12px] leading-relaxed text-faint">
-              Budget = the CNA and Nurse staffing budget for every day in the range. Clocked = CNA, Nurse, RN and LPN hours from Attendance on Demand. <b className="text-critical">Red</b> is 2% or more over budget, <b className="text-accent">blue</b> 2% or more under. Hours per patient day = clocked hours on days with a census ÷ residents in house. Overtime is an estimate; payroll is the official record.
+              Budget = the CNA and Nurse staffing budget for every day in the range. Clocked = CNA, Nurse, RN and LPN hours from Attendance on Demand, plus agency (Clipboard) shifts. <b className="text-critical">Red</b> is 2% or more over budget, <b className="text-accent">blue</b> 2% or more under. Hours per patient day = clocked hours on days with a census ÷ residents in house, for each nursing job (other departments aren&rsquo;t included); Nursing HPPD is their total. Overtime is an estimate; payroll is the official record.
             </p>
           </>
         )}

@@ -50,7 +50,7 @@ export async function runDueSyncs(db: Db, now = Date.now()) {
   }
 }
 
-/** Reads the census mailbox at most hourly per server (only when it's configured; safe to repeat). */
+/** Reads the census mailbox (census + agency files) at most hourly per server (only when it's configured; safe to repeat). */
 export async function readCensusIfDue(db: Db, now = Date.now()) {
   try {
     const { censusMailConfigured, fetchCensusFromMailbox, censusOrganizationId } = await import("./census");
@@ -60,6 +60,12 @@ export async function readCensusIfDue(db: Db, now = Date.now()) {
     if (!orgId) return;
     const r = await fetchCensusFromMailbox(db, orgId);
     if (!r.ok || r.dates?.length) log.info("census.background", { ok: r.ok, message: r.message });
+    // The agency file (Clipboard, via Hex) arrives in the same mailbox.
+    const { agencyMailConfigured, fetchAgencyFromMailbox } = await import("./agency");
+    if (agencyMailConfigured()) {
+      const a = await fetchAgencyFromMailbox(db, orgId);
+      if (!a.ok || a.dates?.length) log.info("agency.background", { ok: a.ok, message: a.message });
+    }
   } catch (e) {
     log.error("census.background_failed", { message: (e as Error)?.message });
   }

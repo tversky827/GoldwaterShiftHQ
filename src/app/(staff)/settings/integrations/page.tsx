@@ -12,9 +12,10 @@ import { cn } from "@/lib/utils";
 import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
-import { hasOrgWide } from "@/server/rbac/access";
-import { CheckCensusButton, ConnectionButtons, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton } from "./integration-controls";
+import { can, hasOrgWide } from "@/server/rbac/access";
+import { CheckAgencyButton, CheckCensusButton, ConnectionButtons, UploadAgencyDialog, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton } from "./integration-controls";
 import { censusMailConfig, censusMailConfigured, latestCensus } from "@/server/census";
+import { agencyMailConfig, agencyMailConfigured, agencyStatus } from "@/server/agency";
 
 export const metadata = { title: "Integrations" };
 export const dynamic = "force-dynamic";
@@ -158,6 +159,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             );
           })}
           <CensusCard db={db} actor={actor} manage={manage} />
+          <AgencyCard db={db} actor={actor} manage={manage} />
           <EmailCard />
           <p className="text-[13px] text-faint lg:col-span-2">
             Setup guides for both systems are in <code>docs/integrations</code>. The platform only reads from Paycor and Attendance on Demand; it never writes payroll, employee or timecard changes back.
@@ -382,6 +384,48 @@ async function CensusCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof
           <div className="flex flex-wrap gap-2">
             {auto && <CheckCensusButton />}
             <PasteCensusDialog />
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+async function AgencyCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof getDb>>; actor: Awaited<ReturnType<typeof requireStaff>>; manage: boolean }) {
+  const st = await agencyStatus(db, actor.organizationId);
+  const auto = agencyMailConfigured();
+  const c = agencyMailConfig();
+  const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Agency staff (Clipboard)"
+        description="Agency shifts from Clipboard's daily Verified Shifts file. They show in the reports marked Agency, next to your own staff."
+        action={
+          <Badge tone={st ? "positive" : "neutral"} className="text-[13px]">
+            {st ? `Latest: ${st.date}` : "Nothing imported yet"}
+          </Badge>
+        }
+      />
+      <CardBody className="space-y-4">
+        {st && (
+          <p className="text-[14px] text-ink-2">
+            {st.date}: {st.shifts} shifts, {Math.round(st.hours).toLocaleString()} h{can(actor, "pay.view") ? `, ${money(st.charge)} charged` : ""} at {st.buildings} buildings.
+          </p>
+        )}
+        <p className="text-[14px] text-ink-2">
+          {auto ? (
+            <>
+              Automatic: Shift HQ checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour for the file (sent by Hex or Clipboard). Ask Clipboard to send the daily report there.
+            </>
+          ) : (
+            <>Automatic pickup uses the same mailbox as the census, which isn&rsquo;t set up yet. Until then, upload the file below.</>
+          )}
+        </p>
+        {manage && (
+          <div className="flex flex-wrap gap-2">
+            {auto && <CheckAgencyButton />}
+            <UploadAgencyDialog />
           </div>
         )}
       </CardBody>

@@ -2,7 +2,7 @@
 
 import { ActionButton, ActionForm } from "@/components/ui/action-form";
 import { SelectField, TextField } from "@/components/ui/fields";
-import { sendTestEmailAction, checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { sendTestEmailAction, checkAgencyAction, uploadAgencyAction, checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
 import { FormDialog } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 
@@ -27,6 +27,18 @@ export function PasteCensusDialog() {
   return (
     <FormDialog title="Paste the census email" description="Open the daily census email, select everything in it (Ctrl+A), copy (Ctrl+C), and paste here. Only the building totals are kept." action={pasteCensusAction} submitLabel="Save census" trigger={<Button variant="outline" size="sm">Paste census</Button>}>
       <textarea name="content" required rows={10} className="w-full rounded-xl border border-line-strong bg-surface p-3 font-mono text-[12px] focus:border-accent focus:outline-none" placeholder="CENSUS REPORT FOR DATE: …" />
+    </FormDialog>
+  );
+}
+
+export function CheckAgencyButton() {
+  return <ActionButton action={checkAgencyAction} label="Check mailbox now" pendingLabel="Checking…" variant="outline" />;
+}
+
+export function UploadAgencyDialog() {
+  return (
+    <FormDialog title="Upload the agency file" description="Download the CSV attached to Clipboard's daily “Verified Shifts” email (from Hex) and choose it here. A newer file for the same day replaces that day." action={uploadAgencyAction} submitLabel="Import" trigger={<Button variant="outline" size="sm">Upload file</Button>}>
+      <input type="file" name="file" accept=".csv,text/csv" required className="block w-full text-[14px] file:mr-3 file:rounded-full file:border-0 file:bg-fill file:px-4 file:py-2 file:text-[14px] file:font-medium" />
     </FormDialog>
   );
 }

@@ -116,18 +116,18 @@ export function AttendanceViews({ view, a }: { view: string; a: AttendanceReport
           items={[
             { label: "Estimated labor cost", value: usd(t.total) },
             { label: "Overtime premium", value: usd(t.overtimePremium), sub: "Half-time on weekly hours over the threshold", tone: t.overtimePremium ? "over" : "ok" },
-            { label: "Clocked hours", value: n(t.hours) },
+            { label: t.agency ? "Agency" : "Clocked hours", value: t.agency ? usd(t.agency) : n(t.hours), sub: t.agency ? `${n(t.agencyHours)} agency h · ${n(t.hours)} staff h` : undefined },
             { label: "Hours with a pay rate", value: t.hours ? `${Math.floor((t.ratedHours / t.hours) * 100)}%` : "—", sub: "Others aren’t costed" },
           ]}
         />
         <Card className="overflow-hidden">
           <ReportTable
-            head={["Building", "Hours", "With a rate", "Regular", "OT premium", "Total"]}
-            rows={a.laborCost.facilities.map((f) => ({ key: f.facility, cells: [f.facility, n(f.hours), n(f.ratedHours), usd(f.regular), f.overtimePremium ? <span key="o" className="font-semibold text-critical">{usd(f.overtimePremium)}</span> : "—", <span key="t" className="font-bold text-ink">{usd(f.total)}</span>] }))}
-            foot={a.laborCost.facilities.length > 1 ? ["All buildings", n(t.hours), n(t.ratedHours), usd(t.regular), usd(t.overtimePremium), usd(t.total)] : undefined}
+            head={["Building", "Hours", "With a rate", "Regular", "OT premium", "Agency h", "Agency", "Total"]}
+            rows={a.laborCost.facilities.map((f) => ({ key: f.facility, cells: [f.facility, n(f.hours), n(f.ratedHours), usd(f.regular), f.overtimePremium ? <span key="o" className="font-semibold text-critical">{usd(f.overtimePremium)}</span> : "—", f.agencyHours ? n(f.agencyHours) : "—", f.agency ? usd(f.agency) : "—", <span key="t" className="font-bold text-ink">{usd(f.total)}</span>] }))}
+            foot={a.laborCost.facilities.length > 1 ? ["All buildings", n(t.hours), n(t.ratedHours), usd(t.regular), usd(t.overtimePremium), n(t.agencyHours), usd(t.agency), usd(t.total)] : undefined}
           />
         </Card>
-        <p className="text-[12px] leading-relaxed text-faint">Clocked hours × each person&rsquo;s base hourly rate from Paycor, plus half-time for weekly hours over the overtime threshold. An estimate: payroll remains the official record.</p>
+        <p className="text-[12px] leading-relaxed text-faint">Clocked hours × each person&rsquo;s base hourly rate from Paycor, plus half-time for weekly hours over the overtime threshold, plus what the agency (Clipboard) charged for its shifts. An estimate: payroll and agency invoices remain the official record.</p>
       </div>
     );
   }

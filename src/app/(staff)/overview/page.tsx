@@ -43,7 +43,7 @@ export default async function OverviewPage() {
           <Stat label="Facilities" value={totals.facilities} />
           <Stat label="Active staff" value={n(totals.activeStaff)} hint={`${n(totals.prnStaff)} PRN · ${n(totals.poolEmployees)} in regional pool${onLeave ? ` · ${n(onLeave)} on leave not included` : ""}`} />
           <Stat label="Budgeted hours / week" value={n(totals.budgetedWeeklyHours)} hint="Budget" />
-          <Stat label="Actual hours, last 7 days" value={anyTimekeeping ? n(totals.actualHoursLast7) : "—"} hint={anyTimekeeping ? "Actual · from timekeeping" : "No timekeeping imported yet"} />
+          <Stat label="Nursing hours, last 7 days" value={anyTimekeeping ? n(totals.actualHoursLast7) : "—"} hint={anyTimekeeping ? "CNA, LPN and RN · from timekeeping" : "No timekeeping imported yet"} />
         </div>
       )}
 
@@ -113,7 +113,7 @@ export default async function OverviewPage() {
                     <dd className="tabular mt-0.5 text-[20px] font-semibold">{n(f.budgetedWeeklyHours)}</dd>
                   </div>
                   <div>
-                    <dt className="text-[12px] text-faint">Actual, 7 days</dt>
+                    <dt className="text-[12px] text-faint">Nursing, 7 days</dt>
                     <dd className="tabular mt-0.5 text-[20px] font-semibold">{f.hasTimekeeping ? n(f.actualHoursLast7) : "—"}</dd>
                   </div>
                 </dl>
@@ -122,7 +122,7 @@ export default async function OverviewPage() {
                     <div className="h-1.5 overflow-hidden rounded-full bg-fill">
                       <div className={`h-full rounded-full ${ratio > 1.05 ? "bg-caution" : "bg-accent"}`} style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }} />
                     </div>
-                    <div className="mt-1.5 text-[12px] text-muted">{Math.round(ratio * 100)}% of weekly budget worked (actual vs budget)</div>
+                    <div className="mt-1.5 text-[12px] text-muted">{Math.round(ratio * 100)}% of weekly nursing budget worked (last 7 full days)</div>
                   </div>
                 )}
                 <div className="mt-4 flex flex-wrap gap-1.5">

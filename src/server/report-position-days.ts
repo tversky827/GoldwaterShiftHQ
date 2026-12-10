@@ -3,7 +3,8 @@
  * hours for that position for every day, one row per building, with overtime.
  *
  *   Hours     clocked hours from Attendance on Demand for punches of that position
- *             (a slot type such as "Nurse" includes the types that fill it: RN, LPN)
+ *             (a slot type such as "Nurse" includes the types that fill it: RN, LPN),
+ *             plus agency (Clipboard) shifts of that position (no overtime: the agency pays it)
  *   Overtime  hours past the weekly threshold, in time order: each person's punches
  *             across EVERY building and job are added up through the workweek, and the
  *             hours after the threshold is crossed count as overtime on the day (and
@@ -106,6 +107,15 @@ export async function positionDaysReport(db: Db, actor: Actor, f: { jobId?: stri
     c.hours += h;
     c.overtime += ot;
     c.people.push({ name: name(t.employeeId), job: t.job ?? job.code, punchIn: t.punchIn?.toISOString() ?? null, punchOut: t.punchOut?.toISOString() ?? null, hours: r2(h), overtime: r2(ot) });
+  }
+  // Agency shifts (Clipboard) of this position: hours only (the agency pays its own overtime).
+  const { agencyShiftsFor, agencyLabel } = await import("./agency");
+  for (const a of await agencyShiftsFor(db, actor.organizationId, ids, f.from, f.to)) {
+    const r = rowOf.get(a.facilityId);
+    const i = dayIdx.get(a.workDate);
+    if (!r || i === undefined || !m.date(a.workDate) || !a.positionId || !m.jobId(a.positionId)) continue;
+    r.cells[i].hours += a.hours;
+    r.cells[i].people.push({ name: agencyLabel(a), job: `Agency ${a.role}`, punchIn: a.clockIn?.toISOString() ?? null, punchOut: a.clockOut?.toISOString() ?? null, hours: r2(a.hours), overtime: 0 });
   }
   const totals = { cells: days.map(() => ({ hours: 0, overtime: 0 })), total: { hours: 0, overtime: 0 } };
   for (const r of rows) {

@@ -868,6 +868,39 @@ export const facilityCensus = pgTable(
 );
 
 /**
+ * Agency (travel/per-diem) shifts, e.g. Clipboard Health. Agency staff aren't in Paycor or AOD, so
+ * these come from the agency's daily "Verified Shifts" file (emailed by Hex, or uploaded). One row
+ * per shift; a newer file for the same building and day replaces that day's rows.
+ */
+export const agencyShifts = pgTable(
+  "agency_shifts",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    facilityId: uuid().notNull().references(() => facilities.id),
+    agency: text().notNull(),
+    /** "worked" (verified, with clock times); later "booked" / "cancelled" when the agency sends them. */
+    status: text().notNull().default("worked"),
+    workDate: date().notNull(),
+    clockIn: ts(),
+    clockOut: ts(),
+    breakMinutes: integer().notNull().default(0),
+    hours: numeric({ precision: 6, scale: 2 }).notNull(),
+    /** Agency's role code as sent (CNA, LVN, RN...) and the job type it maps to. */
+    role: text().notNull(),
+    positionId: uuid().references(() => positions.id),
+    workerKey: text().notNull(),
+    /** Null when the agency masks names. */
+    workerName: text(),
+    hourlyRate: numeric({ precision: 8, scale: 2 }),
+    charge: numeric({ precision: 10, scale: 2 }),
+    sourceRef: text(),
+    ...timestamps,
+  },
+  (t) => [index("agency_shifts_fac_date_idx").on(t.facilityId, t.workDate), index("agency_shifts_org_date_idx").on(t.organizationId, t.workDate), check("agency_shifts_hours_ck", sql`${t.hours} >= 0`)],
+);
+
+/**
  * Scheduled report emails (owner, 2026-12-09/10): any report tab, emailed daily, weekly or
  * monthly to chosen addresses, covering a chosen time frame relative to the send date. The
  * report is built as the person who set it up (their permissions at send time), Excel attached.

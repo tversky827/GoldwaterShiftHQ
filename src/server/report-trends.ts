@@ -7,6 +7,8 @@
  *   Dollars   ESTIMATE, `pay.view` only: hours × each person's Paycor base rate on
  *             that day, plus half-time for weekly hours over the overtime threshold
  *             (spread across the week's hours). Payroll remains the official record.
+ *   Agency    Clipboard agency shifts are added as an "Agency" series: their hours, and
+ *             dollars = what the agency charged (not an estimate)
  *   Per patient-day  ÷ residents in house summed over the period's census days
  *
  * Biweekly periods are 14-day blocks counted from PAY_PERIOD_ANCHOR (a period's
@@ -215,6 +217,20 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
       if (p.dollars !== null) p.dollars += cost.get(i) ?? 0;
     }
   });
+  // Agency shifts (Clipboard): their hours, and dollars = what the agency charged. One "Agency" series per building.
+  const { agencyShiftsFor } = await import("./agency");
+  const noAgency = !!(f.departments?.length || f.employeeId);
+  for (const a of ids.length && !noAgency ? await agencyShiftsFor(db, actor.organizationId, ids, from, to) : []) {
+    if (!m.date(a.workDate) || (m.active && !(a.positionId && m.jobId(a.positionId)))) continue;
+    const pi = periodOf(a.facilityId, a.workDate);
+    const F = fac.get(a.facilityId);
+    if (pi < 0 || !F) continue;
+    const J = F.jobs.get("Agency") ?? (F.jobs.set("Agency", periods.map(empty)), F.jobs.get("Agency")!);
+    for (const p of [F.points[pi], J[pi]]) {
+      p.hours += a.hours;
+      if (p.dollars !== null) p.dollars += a.charge ?? 0;
+    }
+  }
   for (const c of ids.length ? await censusFor(db, actor.organizationId, ids, from, to) : []) {
     const pi = periodOf(c.facilityId, c.date);
     const F = fac.get(c.facilityId);

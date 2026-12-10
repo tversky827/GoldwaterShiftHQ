@@ -1,7 +1,8 @@
 /**
  * Daily Labor Audit (owner, 2026-12-08; layout copied from the owner's "Daily Labor Audit" file):
  * staffing vs budget for one day, by building and shift, with CNAs and Nurses reported separately.
- * (The owner's file also counts agency staff from a separate email; that part is left out for now.)
+ * Agency staff (Clipboard's daily Verified Shifts file, see agency.ts) count like your own staff and
+ * are marked Agency in "who worked".
  *
  *   Groups     The job types in each building's staffing budget (at Goldwater: CNA and Nurse). A punch
  *              counts toward a group if its job (the AOD job title, else the person's main job type) is
@@ -83,6 +84,7 @@ export interface AuditPerson {
   in: string;
   out: string;
   hours: number;
+  agency?: boolean;
 }
 export interface AuditRow {
   facilityId: string;
@@ -189,6 +191,29 @@ async function load(db: Db, organizationId: string, facs: { id: string; timezone
       const name = p.employeeId ? `${p.preferred ?? p.first ?? ""} ${p.last ?? ""}`.trim() : `Not matched (#${p.key ?? "?"})`;
       const t = (d: Date) => localTime(d, tz.get(p.facilityId!)!).replace(/^0?(\d+):(\d\d)$/, (_m, h: string, mm: string) => `${((Number(h) + 11) % 12) + 1}:${mm}${Number(h) < 12 ? "a" : "p"}`);
       x.people.push({ bucket, name, role: p.job ?? posInfo.posById.get(posId)?.code ?? "", in: t(p.punchIn), out: t(p.punchOut), hours: r2(hours) });
+    }
+  }
+  // Agency shifts (Clipboard): same groups and buckets as punches.
+  const { agencyShiftsFor, agencyLabel } = await import("./agency");
+  for (const a of await agencyShiftsFor(db, organizationId, ids, from, to)) {
+    if (!a.clockIn || !a.positionId) continue;
+    const groups = groupsByFac.get(a.facilityId);
+    if (!groups) continue;
+    const group = groups.has(a.positionId) ? a.positionId : (posInfo.posById.get(a.positionId)?.alsoFills ?? []).find((x) => groups.has(x));
+    if (!group) continue;
+    const zone = tz.get(a.facilityId)!;
+    const inMin = toMin(localTime(a.clockIn, zone));
+    const x = get(`${a.workDate}|${a.facilityId}|${group}`);
+    let bucket = bucketForTime(inMin, a.hours);
+    if (!x.budget[bucket]) {
+      const st = startOf.get(a.facilityId)!;
+      const run = [0, 1, 2, 3].filter((i) => x.budget[i] > 0);
+      if (run.length) bucket = run.reduce((best, i) => (circ(inMin, st[i]) < circ(inMin, st[best]) ? i : best), run[0]);
+    }
+    x.actual[bucket] += a.hours;
+    if (withPeople === a.workDate) {
+      const t = (d: Date | null) => (d ? localTime(d, zone).replace(/^0?(\d+):(\d\d)$/, (_m, h: string, mm: string) => `${((Number(h) + 11) % 12) + 1}:${mm}${Number(h) < 12 ? "a" : "p"}`) : "");
+      x.people.push({ bucket, name: agencyLabel(a), role: a.role, in: t(a.clockIn), out: t(a.clockOut), hours: r2(a.hours), agency: true });
     }
   }
   return { raw, groupsByFac };

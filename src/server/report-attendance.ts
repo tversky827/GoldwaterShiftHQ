@@ -9,7 +9,7 @@
  *   Late / left early    first punch more than LATE_MINUTES after the scheduled start /
  *                        last punch more than LATE_MINUTES before the scheduled end
  *   Hours by job type    clocked hours by the job worked (AOD work group), else the person's job type
- *   Labor cost (est.)    clocked hours x base hourly rate (Paycor), plus 0.5 x rate for weekly
+ *   Labor cost (est.)    agency charges (Clipboard) + clocked hours x base hourly rate (Paycor), plus 0.5 x rate for weekly
  *                        hours over the overtime threshold. Payroll remains the official record.
  *
  * Unscheduled-punch and no-show checks only cover job types that are scheduled
@@ -152,7 +152,8 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
     .sort((a, b) => Number(b.nursing) - Number(a.nursing) || b.total - a.total);
 
   // ---------------------------------------------------------- labor cost (pay.view only)
-  let laborCost: null | { facilities: { facility: string; hours: number; ratedHours: number; regular: number; overtimePremium: number; total: number }[]; totals: { hours: number; ratedHours: number; regular: number; overtimePremium: number; total: number } } = null;
+  type CostRow = { hours: number; ratedHours: number; regular: number; overtimePremium: number; agencyHours: number; agency: number; total: number };
+  let laborCost: null | { facilities: ({ facility: string } & CostRow)[]; totals: CostRow } = null;
   if (can(actor, "pay.view") && !empty) {
     const rated = tk.filter((t) => t.employeeId && t.hours !== null);
     const rateRows = empIds.length ? await db.select().from(employeePayRates).where(and(inArray(employeePayRates.employeeId, empIds), lte(employeePayRates.effectiveFrom, period.to), or(isNull(employeePayRates.effectiveTo), gte(employeePayRates.effectiveTo, period.from)))) : [];
@@ -183,12 +184,24 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
         if (ot <= 0) continue;
         for (const [f, c] of w.cost) get(f).overtimePremium += ot * (c.h / w.hours) * c.rate * 0.5;
       }
+    // Agency (Clipboard): what the agency charged, per building (no department or person on them).
+    const { agencyShiftsFor } = await import("./agency");
+    const agency = new Map<string, { h: number; c: number }>();
+    if (!filter.departments?.length && !filter.employeeId)
+      for (const s of await agencyShiftsFor(db, actor.organizationId, facs.map((f) => f.id), period.from, period.to)) {
+        if (!m.date(s.workDate) || (m.active && !(s.positionId && m.jobId(s.positionId)))) continue;
+        const x = agency.get(s.facilityId) ?? { h: 0, c: 0 };
+        x.h += s.hours;
+        x.c += s.charge ?? 0;
+        agency.set(s.facilityId, x);
+      }
     const facilitiesCost = facs.map((f) => {
       const p = per.get(f.id) ?? { hours: 0, ratedHours: 0, regular: 0, overtimePremium: 0 };
-      return { facility: f.code, hours: r1(p.hours), ratedHours: r1(p.ratedHours), regular: r2(p.regular), overtimePremium: r2(p.overtimePremium), total: r2(p.regular + p.overtimePremium) };
+      const ag = agency.get(f.id) ?? { h: 0, c: 0 };
+      return { facility: f.code, hours: r1(p.hours), ratedHours: r1(p.ratedHours), regular: r2(p.regular), overtimePremium: r2(p.overtimePremium), agencyHours: r1(ag.h), agency: r2(ag.c), total: r2(p.regular + p.overtimePremium + ag.c) };
     });
-    const sum = (k: "hours" | "ratedHours" | "regular" | "overtimePremium" | "total") => r2(facilitiesCost.reduce((a, f) => a + f[k], 0));
-    laborCost = { facilities: facilitiesCost, totals: { hours: sum("hours"), ratedHours: sum("ratedHours"), regular: sum("regular"), overtimePremium: sum("overtimePremium"), total: sum("total") } };
+    const sum = (k: keyof CostRow) => r2(facilitiesCost.reduce((a, f) => a + f[k], 0));
+    laborCost = { facilities: facilitiesCost, totals: { hours: sum("hours"), ratedHours: sum("ratedHours"), regular: sum("regular"), overtimePremium: sum("overtimePremium"), agencyHours: sum("agencyHours"), agency: sum("agency"), total: sum("total") } };
   }
 
   const cap = <T>(xs: T[]) => ({ rows: xs.slice(0, opts.maxRows ?? MAX_ROWS), total: xs.length });

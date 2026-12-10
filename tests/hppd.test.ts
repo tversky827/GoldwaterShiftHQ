@@ -19,6 +19,10 @@ describe("hours per patient day", () => {
     expect(f.nursingHppd).toBe(2.8); // (100 + 40) / 50
     expect(f.totalHppd).toBe(4); // (100 + 40 + 60) / 50
     expect(r.totals.nursingHppd).toBe(2.8);
+    // Each nursing job on its own (the cook isn't a column).
+    const by = Object.fromEntries(r.hppdJobs.map((j) => [j.code, f.hppdByJob[j.id]]));
+    expect(by).toEqual({ CNA: 2, RN: 0.8 });
+    expect(Object.fromEntries(r.hppdJobs.map((j) => [j.code, r.totals.hppdByJob[j.id]]))).toEqual({ CNA: 2, RN: 0.8 });
   });
 
   it("shows no HPPD (not zero) without a census", async () => {

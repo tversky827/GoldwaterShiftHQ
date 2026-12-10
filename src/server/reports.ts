@@ -4,7 +4,7 @@
  *   Budget     staffing budget templates (hours the facility planned for)
  *   Required   shifts actually built for the period (budget + extra/callout shifts)
  *   Scheduled  hours of people assigned to those shifts
- *   Clocked    hours punched in timekeeping (Attendance on Demand)
+ *   Clocked    hours punched in timekeeping (Attendance on Demand), plus agency (Clipboard) shifts
  *   Overtime   ESTIMATE: per person per workweek across all facilities, hours
  *              over the overtime rule's threshold (clocked hours for past days,
  *              scheduled for later), split across facilities by where they worked
@@ -36,6 +36,7 @@ import {
   timekeepingRecords,
 } from "@/db/schema";
 import { addDaysStr, dayOfWeek, isDateStr, localDate, weekStartOf, zonedToUtc } from "@/lib/tz";
+import { agencyShiftsFor } from "./agency";
 import { censusFor } from "./census";
 import { AppError, ForbiddenError } from "./errors";
 import { paidHours } from "./facilities";
@@ -133,6 +134,10 @@ export interface FacilityReportRow {
   clockedHours: number;
   /** Clocked hours of the budgeted (nursing) job types only, comparable with budgetHours. */
   nursingClockedHours: number;
+  /** Agency (Clipboard) hours, already included in the clocked hours. */
+  agencyHours: number;
+  /** Hours per patient day for each nursing job type (keyed by job type id; see hppdJobs). */
+  hppdByJob: Record<string, number | null>;
   residentDays: number;
   censusDays: number;
   avgCensus: number | null;
@@ -170,11 +175,19 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
         .from(staffingBudgetRequirements)
         .innerJoin(staffingBudgetTemplates, eq(staffingBudgetTemplates.id, staffingBudgetRequirements.templateId))
         .innerJoin(shiftTemplates, eq(shiftTemplates.id, staffingBudgetRequirements.shiftTemplateId))
-        .where(and(inArray(staffingBudgetTemplates.facilityId, ids), eq(staffingBudgetTemplates.isActive, true), lte(staffingBudgetTemplates.effectiveFrom, period.to), or(isNull(staffingBudgetTemplates.effectiveTo), gte(staffingBudgetTemplates.effectiveTo, period.from))));
+        .where(and(inArray(staffingBudgetTemplates.facilityId, ids), eq(staffingBudgetTemplates.isActive, true), or(isNull(staffingBudgetTemplates.effectiveTo), gte(staffingBudgetTemplates.effectiveTo, period.from))));
+  // Days before a building's first budget use that first budget (same rule as Daily labor): the
+  // budget is a standing weekly template, so a recent (re-)import must not zero the earlier days.
+  const firstFrom = new Map<string, string>();
+  for (const b of budgetRows) if (!firstFrom.has(b.facilityId) || b.from < firstFrom.get(b.facilityId)!) firstFrom.set(b.facilityId, b.from);
   const budget = new Map<string, number>();
   for (const d of days) {
     const dow = dayOfWeek(d);
-    for (const b of budgetRows) if (b.dow === dow && b.from <= d && (!b.to || b.to >= d) && m.jobId(b.positionId) && m.deptId(b.departmentId)) budget.set(b.facilityId, (budget.get(b.facilityId) ?? 0) + b.count * paidHours(b.start, b.end, b.brk));
+    for (const b of budgetRows) {
+      const first = firstFrom.get(b.facilityId)!;
+      const inForce = d < first ? b.from === first : b.from <= d && (!b.to || b.to >= d);
+      if (b.dow === dow && inForce && m.jobId(b.positionId) && m.deptId(b.departmentId)) budget.set(b.facilityId, (budget.get(b.facilityId) ?? 0) + b.count * paidHours(b.start, b.end, b.brk));
+    }
   }
 
   // ---- Shifts and coverage
@@ -211,11 +224,19 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
         .leftJoin(employees, eq(employees.id, timekeepingRecords.employeeId))
         .where(and(inArray(timekeepingRecords.facilityId, ids), gte(timekeepingRecords.workDate, period.from), lte(timekeepingRecords.workDate, period.to)))
         .groupBy(timekeepingRecords.facilityId, timekeepingRecords.workDate, timekeepingRecords.employeeId, timekeepingRecords.externalJob, timekeepingRecords.externalDepartment, employees.homeDepartmentId);
+  // Agency shifts (Clipboard) count as clocked hours under their job type (no person record).
+  const agencyRows = empty ? [] : await agencyShiftsFor(db, actor.organizationId, ids, period.from, period.to);
+  const posCode = new Map((await db.select({ id: positions.id, code: positions.code }).from(positions).where(eq(positions.organizationId, actor.organizationId))).map((p) => [p.id, p.code]));
+  for (const a of agencyRows) tkDaysAll.push({ facilityId: a.facilityId, workDate: a.workDate, employeeId: null, job: (a.positionId && posCode.get(a.positionId)) || a.role, dept: null, homeDept: null, hours: a.hours, approved: a.hours, agency: true } as (typeof tkDaysAll)[number]);
   const tkEmpIds = [...new Set(tkDaysAll.map((t) => t.employeeId).filter((x): x is string => !!x))];
   const empJobs = new Map<string, string[]>();
   if (tkEmpIds.length)
     for (const r of await db.select({ e: employeePositions.employeeId, p: employeePositions.positionId }).from(employeePositions).where(inArray(employeePositions.employeeId, tkEmpIds))) empJobs.set(r.e, [...(empJobs.get(r.e) ?? []), r.p]);
-  const tkDays = tkDaysAll.filter((t) => m.date(t.workDate) && m.punchJob(t.job, t.employeeId ? empJobs.get(t.employeeId) : []) && (t.dept ? m.dept(t.dept) : m.deptId(t.homeDept)) && m.employee(t.employeeId));
+  const isAgency = (t: object) => "agency" in t;
+  // Agency rows have no department; a department filter leaves them out, an employee filter too.
+  const tkDays = tkDaysAll.filter((t) => m.date(t.workDate) && m.punchJob(t.job, t.employeeId ? empJobs.get(t.employeeId) : []) && (isAgency(t) ? !filter.departments?.length && !filter.employeeId : (t.dept ? m.dept(t.dept) : m.deptId(t.homeDept)) && m.employee(t.employeeId)));
+  const agencyBy = new Map<string, number>();
+  for (const t of tkDays) if (isAgency(t)) agencyBy.set(t.facilityId!, (agencyBy.get(t.facilityId!) ?? 0) + t.hours);
   const tkBy = new Map<string, { hours: number; approved: number }>();
   for (const t of tkDays) {
     const x = tkBy.get(t.facilityId!) ?? { hours: 0, approved: 0 };
@@ -227,16 +248,30 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
 
   // ---- Hours per patient day (only days that have a census)
   const census = empty ? [] : (await censusFor(db, actor.organizationId, ids, period.from, period.to)).filter((c) => m.date(c.date));
-  const nursing = empty ? { ids: new Set<string>(), names: new Set<string>() } : await nursingJobTypes(db, actor.organizationId, ids);
+  const nursing = empty ? { ids: new Set<string>(), names: new Set<string>(), byName: new Map<string, string>(), list: [] as { id: string; code: string; name: string }[] } : await nursingJobTypes(db, actor.organizationId, ids);
   const isNursing = (t: { job: string | null; employeeId: string | null }) => (t.job ? nursing.names.has(t.job.trim().toLowerCase()) : !!t.employeeId && (empJobs.get(t.employeeId) ?? []).some((p) => nursing.ids.has(p)));
   const nursingClocked = new Map<string, number>();
   for (const t of tkDays) if (isNursing(t)) nursingClocked.set(t.facilityId!, (nursingClocked.get(t.facilityId!) ?? 0) + t.hours);
-  const ppd = new Map<string, { residentDays: number; censusDays: number; nursingHours: number; totalHours: number }>();
+  // Which nursing job type a punch counts as (its AOD title, else the person's nursing job type).
+  const nursingJobOf = (t: { job: string | null; employeeId: string | null }) =>
+    t.job ? nursing.byName.get(t.job.trim().toLowerCase()) : t.employeeId ? (empJobs.get(t.employeeId) ?? []).find((p) => nursing.ids.has(p)) : undefined;
+  const ppd = new Map<string, { residentDays: number; censusDays: number; nursingHours: number; totalHours: number; byJob: Map<string, number> }>();
+  const hppdJobIds = new Set<string>();
   for (const f of facs) {
     const days = new Map(census.filter((c) => c.facilityId === f.id).map((c) => [c.date, c.residents]));
     const hrs = tkDays.filter((t) => t.facilityId === f.id && days.has(t.workDate));
-    ppd.set(f.id, { residentDays: [...days.values()].reduce((a, b) => a + b, 0), censusDays: days.size, nursingHours: hrs.filter(isNursing).reduce((a, t) => a + t.hours, 0), totalHours: hrs.reduce((a, t) => a + t.hours, 0) });
+    const byJob = new Map<string, number>();
+    for (const t of hrs) {
+      const j = nursingJobOf(t);
+      if (!j) continue;
+      byJob.set(j, (byJob.get(j) ?? 0) + t.hours);
+      if (t.hours > 0) hppdJobIds.add(j);
+    }
+    ppd.set(f.id, { residentDays: [...days.values()].reduce((a, b) => a + b, 0), censusDays: days.size, nursingHours: hrs.filter(isNursing).reduce((a, t) => a + t.hours, 0), totalHours: hrs.reduce((a, t) => a + t.hours, 0), byJob });
   }
+  const hppd = (hours: number, residentDays: number) => (residentDays ? Math.round((hours / residentDays) * 100) / 100 : null);
+  // One column per nursing job type that has hours (e.g. CNA, LPN, RN), in a stable order.
+  const hppdJobs = nursing.list.filter((p) => hppdJobIds.has(p.id)).map((p) => ({ id: p.id, code: p.code, name: p.name }));
 
   // ---- Overtime estimate: each workweek touching the period, every person who worked in scope
   const threshold = overtime?.weeklyThresholdHours ? Number(overtime.weeklyThresholdHours) : null;
@@ -336,12 +371,14 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
       scheduledHours: r1(scheduledHours),
       clockedHours: r1(t?.hours ?? 0),
       nursingClockedHours: r1(nursingClocked.get(f.id) ?? 0),
+      agencyHours: r1(agencyBy.get(f.id) ?? 0),
       approvedHours: r1(t?.approved ?? 0),
       residentDays: ppd.get(f.id)?.residentDays ?? 0,
       censusDays: ppd.get(f.id)?.censusDays ?? 0,
       avgCensus: ppd.get(f.id)?.censusDays ? r1(ppd.get(f.id)!.residentDays / ppd.get(f.id)!.censusDays) : null,
       nursingHppd: ppd.get(f.id)?.residentDays ? Math.round((ppd.get(f.id)!.nursingHours / ppd.get(f.id)!.residentDays) * 100) / 100 : null,
       totalHppd: ppd.get(f.id)?.residentDays ? Math.round((ppd.get(f.id)!.totalHours / ppd.get(f.id)!.residentDays) * 100) / 100 : null,
+      hppdByJob: Object.fromEntries(hppdJobs.map((j) => [j.id, hppd(ppd.get(f.id)?.byJob.get(j.id) ?? 0, ppd.get(f.id)?.residentDays ?? 0)])) as Record<string, number | null>,
       requiredSlots,
       filledSlots,
       fillRate: pct(filledSlots, requiredSlots),
@@ -375,6 +412,7 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
     scheduledHours: r1(sum("scheduledHours")),
     clockedHours: r1(sum("clockedHours")),
     nursingClockedHours: r1(sum("nursingClockedHours")),
+    agencyHours: r1(sum("agencyHours")),
     approvedHours: r1(sum("approvedHours")),
     residentDays: sum("residentDays"),
     nursingHppd: (() => {
@@ -384,6 +422,10 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
     totalHppd: (() => {
       const rd = [...ppd.values()].reduce((a, v) => a + v.residentDays, 0);
       return rd ? Math.round(([...ppd.values()].reduce((a, v) => a + v.totalHours, 0) / rd) * 100) / 100 : null;
+    })(),
+    hppdByJob: (() => {
+      const rd = [...ppd.values()].reduce((a, v) => a + v.residentDays, 0);
+      return Object.fromEntries(hppdJobs.map((j) => [j.id, hppd([...ppd.values()].reduce((a, v) => a + (v.byJob.get(j.id) ?? 0), 0), rd)])) as Record<string, number | null>;
     })(),
     requiredSlots: sum("requiredSlots"),
     filledSlots: sum("filledSlots"),
@@ -421,6 +463,7 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
       .sort((a, b) => b.overtime - a.overtime)
       .map((o) => ({ ...o, facilities: Object.keys(o.byFacility).map((fid) => ctx.allowed.find((x) => x.id === fid)?.code ?? "Other").join(", ") })),
     overtimeThreshold: threshold,
+    hppdJobs,
     rulesConfirmed: !!overtime?.confirmedAt,
     timekeepingAvailable: tk.length > 0,
     detail: {
@@ -463,6 +506,11 @@ export async function nursingJobTypes(db: Db, organizationId: string, facilityId
   const core = new Set(budgeted.map((b) => b.id));
   const all = await db.select({ id: positions.id, code: positions.code, name: positions.name, alsoFills: positions.alsoFills }).from(positions).where(eq(positions.organizationId, organizationId));
   const ids = new Set(all.filter((p) => core.has(p.id) || (p.alsoFills ?? []).some((x) => core.has(x))).map((p) => p.id));
-  const names = new Set(all.filter((p) => ids.has(p.id)).flatMap((p) => [p.code.toLowerCase(), p.name.toLowerCase()]));
-  return { ids, names };
+  const list = all.filter((p) => ids.has(p.id)).sort((a, b) => a.code.localeCompare(b.code));
+  const names = new Set(list.flatMap((p) => [p.code.trim().toLowerCase(), p.name.trim().toLowerCase()]));
+  // AOD title -> job type (code first, then name), like the report filters.
+  const byName = new Map<string, string>();
+  for (const p of list) byName.set(p.code.trim().toLowerCase(), p.id);
+  for (const p of list) if (!byName.has(p.name.trim().toLowerCase())) byName.set(p.name.trim().toLowerCase(), p.id);
+  return { ids, names, byName, list };
 }

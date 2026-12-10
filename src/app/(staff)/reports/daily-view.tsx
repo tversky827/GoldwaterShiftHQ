@@ -280,7 +280,10 @@ function Group({ label, people }: { label: string | null; people: (AuditPerson &
       {people.map((p, i) => (
         <tr key={i} className="border-b border-line/70">
           <td className="py-2 font-medium">{p.name}</td>
-          <td className="py-2 text-ink-2">{p.role}</td>
+          <td className="py-2 text-ink-2">
+            {p.role}
+            {p.agency && <span className="ml-1.5 rounded bg-caution-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-caution">AGENCY</span>}
+          </td>
           <td className="tabular py-2 text-ink-2">{p.in}</td>
           <td className="tabular py-2 text-ink-2">{p.out}</td>
           <td className="tabular py-2 text-right">{p.hours.toFixed(2)}</td>

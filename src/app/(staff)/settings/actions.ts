@@ -128,6 +128,32 @@ export async function pasteCensusAction(_: FormState, fd: FormData): Promise<For
   return res;
 }
 
+export async function checkAgencyAction(_: FormState): Promise<FormState> {
+  const res = await runAction(async ({ db, actor }) => {
+    const { fetchAgencyFromMailbox } = await import("@/server/agency");
+    const { hasOrgWide } = await import("@/server/rbac/access");
+    if (!hasOrgWide(actor, "integrations.manage")) return { ok: false, error: "Only corporate administrators can do this." };
+    const r = await fetchAgencyFromMailbox(db, actor.organizationId);
+    return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  revalidatePath("/reports");
+  return res;
+}
+
+export async function uploadAgencyAction(_: FormState, fd: FormData): Promise<FormState> {
+  const res = await runAction(async ({ db, actor, audit }) => {
+    const { importAgencyFile } = await import("@/server/agency");
+    const file = fd.get("file");
+    if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose the Verified Shifts CSV file first." };
+    const r = await importAgencyFile(db, actor, audit, await file.text(), file.name);
+    return { ok: true, message: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  revalidatePath("/reports");
+  return res;
+}
+
 export async function importAodStructureAction(_: FormState): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
     const r = await importAodStructure(db, actor, audit);
