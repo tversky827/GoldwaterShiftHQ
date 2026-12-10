@@ -10,6 +10,9 @@
  *          plus NOTIFY_EMAIL_FROM          the sender address
  *   Texts  NOTIFY_SMS_PROVIDER=twilio      Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
  *                                          and TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID)
+ *          NOTIFY_SMS_PROVIDER=ringcentral RingCentral (RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET,
+ *                                          RINGCENTRAL_JWT; optional RINGCENTRAL_FROM_NUMBER, else the
+ *                                          JWT user's first texting number; RINGCENTRAL_SERVER)
  *   Either NOTIFY_*_PROVIDER=log           development only: writes to the server log
  *
  * Secrets are read from the environment at send time and never logged.
@@ -174,6 +177,94 @@ export function twilioProvider(fetchImpl: typeof fetch = fetch): NotificationPro
   };
 }
 
+/**
+ * RingCentral (verified from developers.ringcentral.com, 2026-12-10):
+ *   Sign-in   POST {server}/restapi/oauth/token, Basic base64(clientId:clientSecret), form
+ *             grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer & assertion=<JWT>; access token
+ *             ~2 h (expires_in). A JWT can simply be presented again, so no refresh token is kept.
+ *   Numbers   GET /restapi/v1.0/account/~/extension/~/phone-number: records[].phoneNumber + features
+ *             ("A2PSmsSender" = High Volume SMS number, "SmsSender" = regular business SMS).
+ *   Send      High Volume: POST /restapi/v1.0/account/~/a2p-sms/batches {from, text, messages:[{to:[n]}]}
+ *             (RingCentral blocks numbers that replied STOP). Regular: POST
+ *             /restapi/v1.0/account/~/extension/~/sms {from:{phoneNumber}, to:[{phoneNumber}], text}.
+ *   Texts can only go from a number owned by the JWT's user (or assigned to it in the Admin Portal), and
+ *   US local numbers only send once the 10DLC brand + campaign registration is approved.
+ *   The app (Developer Console, "REST API App", JWT auth flow, private) needs the SMS permission
+ *   (High Volume numbers: A2P SMS) and ReadAccounts.
+ */
+export function ringcentralProvider(fetchImpl: typeof fetch = fetch): NotificationProvider | undefined {
+  const clientId = env("RINGCENTRAL_CLIENT_ID");
+  const secret = env("RINGCENTRAL_CLIENT_SECRET");
+  const jwt = env("RINGCENTRAL_JWT");
+  if (!clientId || !secret || !jwt) return undefined;
+  const server = (env("RINGCENTRAL_SERVER") ?? "https://platform.ringcentral.com").replace(/\/+$/, "");
+  const wanted = env("RINGCENTRAL_FROM_NUMBER");
+  let token: { value: string; until: number } | undefined;
+  let sender: { number: string; highVolume: boolean } | undefined;
+  const getToken = async () => {
+    if (token && token.until > Date.now()) return token.value;
+    const res = await fetchWithRetry(
+      `${server}/restapi/oauth/token`,
+      {
+        method: "POST",
+        headers: { Authorization: `Basic ${Buffer.from(`${clientId}:${secret}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: jwt }),
+      },
+      { retries: 2, fetchImpl },
+    );
+    if (res.status === 400 || res.status === 401) throw new Error("RingCentral refused Shift HQ's sign-in. Check RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET and RINGCENTRAL_JWT, and that the app uses the JWT auth flow.");
+    if (!res.ok) throw new Error(`RingCentral sign-in failed (HTTP ${res.status}).`);
+    const j = (await res.json()) as { access_token: string; expires_in?: number };
+    token = { value: j.access_token, until: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 300) * 1000 };
+    return token.value;
+  };
+  const api = async (path: string, init: RequestInit = {}) => {
+    const call = async () =>
+      fetchWithRetry(`${server}${path}`, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${await getToken()}`, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) } }, { retries: 2, retryServerErrors: init.method !== "POST", retryNetworkErrors: init.method !== "POST", fetchImpl });
+    let res = await call();
+    if (res.status === 401) {
+      token = undefined;
+      res = await call();
+    }
+    return res;
+  };
+  const getSender = async () => {
+    if (sender) return sender;
+    const res = await api("/restapi/v1.0/account/~/extension/~/phone-number?perPage=1000");
+    if (!res.ok) throw new Error(`RingCentral wouldn't list the phone numbers (HTTP ${res.status}). The app needs the ReadAccounts permission.`);
+    const j = (await res.json()) as { records?: { phoneNumber?: string; features?: string[] }[] };
+    const nums = (j.records ?? []).filter((r) => r.phoneNumber);
+    const digits = (n: string) => n.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+    const pool = wanted ? nums.filter((r) => digits(r.phoneNumber!) === digits(wanted)) : nums;
+    const hv = pool.find((r) => r.features?.includes("A2PSmsSender"));
+    const reg = pool.find((r) => r.features?.includes("SmsSender"));
+    const pick = hv ?? reg;
+    if (!pick) {
+      throw new Error(
+        wanted && !pool.length
+          ? `The RingCentral user that the JWT belongs to doesn't have the number ${wanted}. Assign it to that user in the RingCentral Admin Portal (or change RINGCENTRAL_FROM_NUMBER).`
+          : "None of the RingCentral user's phone numbers can send texts yet. Texting is switched on per number once the business (10DLC) registration is approved, or by assigning an SMS number to this user in the Admin Portal.",
+      );
+    }
+    sender = { number: pick.phoneNumber!, highVolume: !!hv };
+    return sender;
+  };
+  return {
+    channel: "sms",
+    name: "ringcentral",
+    async send(to, m) {
+      if (!to.mobilePhone) throw new Error("No mobile number on file.");
+      const from = await getSender();
+      const text = smsText(m);
+      const res = from.highVolume
+        ? await api("/restapi/v1.0/account/~/a2p-sms/batches", { method: "POST", body: JSON.stringify({ from: from.number, text, messages: [{ to: [to.mobilePhone] }] }) })
+        : await api("/restapi/v1.0/account/~/extension/~/sms", { method: "POST", body: JSON.stringify({ from: { phoneNumber: from.number }, to: [{ phoneNumber: to.mobilePhone }], text }) });
+      if (res.status === 403) throw new Error(`RingCentral says Shift HQ isn't allowed to text from ${from.number}. The app needs the ${from.highVolume ? "A2P SMS" : "SMS"} permission, and the number must be approved for texting.`);
+      if (!res.ok) throw new Error(`RingCentral returned HTTP ${res.status}: ${redact(await res.text().catch(() => ""))}`);
+    },
+  };
+}
+
 /** Short, single-segment-friendly text with the opt-out reminder. */
 export function smsText(m: OutgoingMessage) {
   const core = `Shift HQ: ${m.title}. ${m.body}`.replace(/\s+/g, " ").trim();
@@ -191,6 +282,7 @@ export function providerFromEnv(channel: ExternalChannel): NotificationProvider 
   if (channel === "email" && kind === "smtp") return smtpProvider();
   if (channel === "email" && kind === "sendgrid") return sendgridProvider();
   if (channel === "sms" && kind === "twilio") return twilioProvider();
+  if (channel === "sms" && kind === "ringcentral") return ringcentralProvider();
   log.warn("notification.unknown_provider", { channel, kind });
   return undefined;
 }

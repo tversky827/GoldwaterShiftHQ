@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
-import { emailStatus } from "@/server/notifications";
+import { emailStatus, smsStatus } from "@/server/notifications";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Input, Stat, Table, Td, Th, type Tone } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { departments, positions } from "@/db/schema";
@@ -13,7 +13,7 @@ import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
 import { can, hasOrgWide } from "@/server/rbac/access";
-import { CheckAgencyButton, CheckCensusButton, ConnectionButtons, UploadAgencyDialog, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton } from "./integration-controls";
+import { CheckAgencyButton, CheckCensusButton, ConnectionButtons, UploadAgencyDialog, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton, SendTestTextButton } from "./integration-controls";
 import { censusMailConfig, censusMailConfigured, latestCensus } from "@/server/census";
 import { agencyMailConfig, agencyMailConfigured, agencyStatus } from "@/server/agency";
 
@@ -161,6 +161,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           <CensusCard db={db} actor={actor} manage={manage} />
           <AgencyCard db={db} actor={actor} manage={manage} />
           <EmailCard />
+          <TextsCard />
           <p className="text-[13px] text-faint lg:col-span-2">
             Setup guides for both systems are in <code>docs/integrations</code>. The platform only reads from Paycor and Attendance on Demand; it never writes payroll, employee or timecard changes back.
           </p>
@@ -343,6 +344,37 @@ function EmailCard() {
           )}
         </p>
         {st.on && <SendTestEmailButton />}
+      </CardBody>
+    </Card>
+  );
+}
+
+const SMS_PROVIDER_NAMES: Record<string, string> = { ringcentral: "RingCentral", twilio: "Twilio", log: "the server log (testing only)" };
+
+function TextsCard() {
+  const st = smsStatus();
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Text messages"
+        description="Urgent alerts by text (call-off coverage, open-shift offers, pick-up decisions). Only to people who added their mobile number and agreed to texts; anyone can reply STOP."
+        action={
+          <Badge tone={st.on ? "positive" : "neutral"} className="text-[13px]">
+            {st.on ? "On" : "Not set up"}
+          </Badge>
+        }
+      />
+      <CardBody className="space-y-4">
+        <p className="text-[14px] text-ink-2">
+          {st.on ? (
+            <>
+              Sending through <b>{SMS_PROVIDER_NAMES[st.provider ?? ""] ?? st.provider}</b>. To try it, add your own mobile number in Settings → My notifications, then send yourself a test.
+            </>
+          ) : (
+            <>Texting isn’t switched on yet (see docs/integrations/08-notifications-setup.md). Until then, alerts go by email and in the app.</>
+          )}
+        </p>
+        {st.on && <SendTestTextButton />}
       </CardBody>
     </Card>
   );

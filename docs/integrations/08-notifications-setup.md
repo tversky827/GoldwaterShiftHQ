@@ -63,7 +63,33 @@ Good if IT would rather not open SMTP on a mailbox, or you expect a lot of email
 2. Under **Settings → API Keys**, create a key with **Mail Send** permission only. Copy it straight into secure settings.
 3. Settings: `NOTIFY_EMAIL_PROVIDER=sendgrid`, `SENDGRID_API_KEY=<the key>`, `NOTIFY_EMAIL_FROM=<the verified address>`.
 
-## Text messages: Twilio
+## Text messages, option A (recommended for Goldwater): RingCentral
+
+Goldwater already has RingCentral, so Shift HQ can send texts through it. Checked against RingCentral's developer documentation on 2026-12-10.
+
+**1. Get a number that can text (RingCentral admin).**
+- Carriers only deliver business texts from a US local number after the business is **registered (10DLC: brand + campaign)**. In the RingCentral Admin Portal, look for the SMS / "Business SMS registration" (TCR) section and check whether Goldwater's brand and a campaign are **approved**. If not, submit them. Pick use cases like "Account notification" / "Customer care" and describe it as: *shift alerts and open-shift offers sent to employees who opted in in the Shift HQ app; reply STOP to opt out.* Approval can take days to a few weeks.
+- Use a **dedicated number** for Shift HQ (Phone System → All Numbers → + Add Number), linked to the approved campaign. Assign it to **one user** in RingCentral, for example a "Shift HQ" user. Only the number's assigned user can text from it.
+- Optional: for higher volumes, RingCentral's **High Volume SMS** (separate enrolment). Shift HQ detects such a number by itself.
+
+**2. Create the app (RingCentral Developer Console, developers.ringcentral.com, signed in as a RingCentral admin/developer).**
+- Console → Apps → **Create App** → **REST API App**.
+- Auth: **JWT auth flow**.
+- Permissions: **SMS** and **ReadAccounts** (for a High Volume number: also **A2P SMS**).
+- Security: **private** (only callable with credentials from Goldwater's own RingCentral account).
+- Note the **Client ID** and **Client Secret**.
+- Sign in to the Developer Console **as the user who owns the texting number**, and create a **JWT credential** (Credentials → Create JWT), limited to this app.
+
+**3. Put the values in Render (never in chat or email).** Render → shifthq-sandbox → Environment:
+- `NOTIFY_SMS_PROVIDER` = `ringcentral`
+- `RINGCENTRAL_CLIENT_ID`, `RINGCENTRAL_CLIENT_SECRET`, `RINGCENTRAL_JWT`: from step 2
+- `RINGCENTRAL_FROM_NUMBER`: the dedicated number, e.g. `+18155550100`. Optional: if you leave it out, Shift HQ uses the user's first number that can text.
+
+**4. Test.** Add your own mobile number in Settings → My notifications (tick "Text messages"). Then go to Settings → Integrations → Text messages → **Send me a test text**. If something is wrong, the error message says what (sign-in, permission, or a number that can't text yet).
+
+People get texts only for urgent alerts, and only after they add their own number and agree to texts. RingCentral (High Volume) also blocks anyone who replies STOP.
+
+## Text messages, option B: Twilio
 
 1. Sign up at twilio.com and buy a phone number with SMS (or create a **Messaging Service**).
 2. **US business texting must be registered** ("A2P 10DLC" registration, done inside Twilio's console under Messaging → Regulatory Compliance). It asks for your company details and a sample message; approval usually takes a few days to a couple of weeks. Texts may be blocked by carriers until it's approved. For the sample message you can use: *"Shift HQ: Urgent: shift needs coverage. CNA at Maple Grove, Thu 7:00 AM. Tap Pick Up to claim it. Reply STOP to opt out."* For how people opt in, describe: *"Employees enter their mobile number and tick a consent box in the Shift HQ app's Profile → Notifications screen."*

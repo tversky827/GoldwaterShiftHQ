@@ -27,6 +27,21 @@ export async function sendTestEmailAction(_: FormState): Promise<FormState> {
   });
 }
 
+export async function sendTestTextAction(_: FormState): Promise<FormState> {
+  return runAction(async ({ db, actor }) => {
+    const { eq } = await import("drizzle-orm");
+    const { users } = await import("@/db/schema");
+    const { sendSmsNow } = await import("@/server/notifications");
+    const [u] = await db.select({ mobilePhone: users.mobilePhone }).from(users).where(eq(users.id, actor.userId));
+    if (!u?.mobilePhone) return { ok: false, error: "Add your mobile number first: Settings → My notifications." };
+    const r = await sendSmsNow(
+      { userId: actor.userId, email: actor.email, displayName: actor.displayName, mobilePhone: u.mobilePhone },
+      { title: "Test text", body: "If you got this, Shift HQ can send texts.", link: `${appBaseUrl()}/settings/integrations` },
+    );
+    return r.sent ? { ok: true, message: `Test text sent to the number ending ${u.mobilePhone.slice(-4)}. It can take a minute to arrive.` } : { ok: false, error: r.error ?? "The text couldn't be sent." };
+  });
+}
+
 export async function inviteUserAction(_: FormState, fd: FormData): Promise<FormState> {
   const parsed = parseForm(inviteUserInput, fd);
   if (!parsed.ok) return parsed;

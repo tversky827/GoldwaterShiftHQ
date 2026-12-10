@@ -50,6 +50,26 @@ export function emailStatus(): { on: boolean; provider?: string; from?: string }
   return p ? { on: true, provider: p.name, from: process.env.NOTIFY_EMAIL_FROM?.trim() } : { on: false };
 }
 
+/** Which text-message service is switched on (for the settings screen). */
+export function smsStatus(): { on: boolean; provider?: string } {
+  const p = configuredProvider("sms");
+  return p ? { on: true, provider: p.name } : { on: false };
+}
+
+/** Sends one text immediately (the "Send me a test text" button). Never throws or logs the number. */
+export async function sendSmsNow(to: { userId: string; email: string; displayName: string; mobilePhone: string }, msg: OutgoingMessage): Promise<{ sent: boolean; error?: string }> {
+  const p = configuredProvider("sms");
+  if (!p) return { sent: false, error: "Texting isn't set up yet." };
+  try {
+    await p.send(to, msg);
+    return { sent: true };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "Unknown error";
+    log.warn("notification.direct_sms_failed", { userId: to.userId, provider: p.name, error });
+    return { sent: false, error };
+  }
+}
+
 /**
  * Sends one email immediately (invitations, test messages), outside the notification queue.
  * Returns whether it was sent; never throws, and never logs the address or content.
