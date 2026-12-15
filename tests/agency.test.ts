@@ -143,4 +143,28 @@ describe("agency shifts in reports", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("also finds a redirected copy that landed in Junk Email", async () => {
+    vi.stubEnv("CENSUS_GRAPH_TENANT_ID", "t");
+    vi.stubEnv("CENSUS_GRAPH_CLIENT_ID", "c");
+    vi.stubEnv("CENSUS_GRAPH_CLIENT_SECRET", "s");
+    vi.stubEnv("CENSUS_MAILBOX", "owner@example.com");
+    const later = CSV.replaceAll(D, "2025-06-14");
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    const fetchImpl = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("login.microsoftonline.com")) return json({ access_token: "tok" });
+      if (u.includes("/mailFolders?")) return json({ value: [{ id: "F1" }] });
+      if (u.includes("/mailFolders/F1/messages")) return json({ value: [] });
+      if (u.includes("/mailFolders/junkemail/messages")) return json({ value: [{ id: "j1", subject: "Daily Verified Shifts", receivedDateTime: "2025-06-15T15:00:00Z", from: { emailAddress: { address: "notify@mail.hex.tech" } } }] });
+      if (u.includes("/messages/j1/attachments")) return json({ value: [{ name: "SQL 1.csv", size: later.length, contentBytes: Buffer.from(later).toString("base64") }] });
+      return json({}, 404);
+    }) as typeof fetch;
+    try {
+      const r = await fetchAgencyFromMailbox(db, orgId, { fetchImpl, now: new Date("2025-06-15T16:00:00Z") });
+      expect(r).toMatchObject({ ok: true, dates: ["2025-06-14"] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

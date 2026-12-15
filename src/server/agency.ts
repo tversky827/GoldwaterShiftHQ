@@ -317,11 +317,22 @@ export async function fetchAgencyFromMailbox(db: Db, organizationId: string, opt
     const token = await graphToken(c, fetchImpl);
     const folderId = await findFolder(c.mailbox!, c.folder, token, fetchImpl);
     const base = `/users/${encodeURIComponent(c.mailbox!)}`;
-    const r = await graphGet<{ value: GraphMsg[] }>(
-      `${base}/mailFolders/${encodeURIComponent(folderId)}/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since.toISOString()} and hasAttachments eq true`)}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,receivedDateTime,from`,
-      token,
-      fetchImpl,
-    );
+    const list = (folder: string) =>
+      graphGet<{ value: GraphMsg[] }>(
+        `${base}/mailFolders/${encodeURIComponent(folder)}/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since.toISOString()} and hasAttachments eq true`)}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,receivedDateTime,from`,
+        token,
+        fetchImpl,
+      );
+    // A copy redirected from someone's mailbox (an Outlook "Redirect to" rule) often lands in Junk
+    // Email, so look there too; the sender allow-list below still applies.
+    const r = { value: [...(await list(folderId)).value] };
+    try {
+      r.value.push(...(await list("junkemail")).value);
+    } catch {
+      // no Junk Email folder or no access to it: the configured folder is enough
+    }
+    const seen = r.value.map((m) => (m.from?.emailAddress?.address ?? "").toLowerCase().split("@")[1] ?? "?");
+    if (seen.length) log.info("agency.mailbox_seen", { messages: seen.length, senderDomains: [...new Set(seen)] });
     const done: string[] = [];
     const problems: string[] = [];
     for (const m of r.value) {
