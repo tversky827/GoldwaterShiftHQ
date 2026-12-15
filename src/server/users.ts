@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { HIDDEN_ROLE_KEYS } from "./rbac/catalog";
 import { z } from "zod";
-import type { Db } from "@/db";
+import type { Db, Tx } from "@/db";
 import { departments, employees, facilities, permissions, rolePermissions, roles, userRoles, users } from "@/db/schema";
 import { audit, type AuditContext } from "./audit";
 import { createInvitation, revokeAllSessions } from "./auth/service";
@@ -100,22 +100,37 @@ export async function inviteEmployee(db: Db, actor: Actor, ctx: AuditContext, em
   const [byEmail] = await db.select().from(users).where(sql`lower(${users.email}) = ${parsed.data}`);
   if (byEmail && byEmail.employeeId && byEmail.employeeId !== employeeId) throw new AppError("That email belongs to a different employee's account.");
 
-  const userId = await db.transaction(async (tx) => {
-    let u = linked ?? byEmail;
-    if (!u) {
-      [u] = await tx
-        .insert(users)
-        .values({ organizationId: actor.organizationId, email: parsed.data, displayName: `${e.preferredName ?? e.firstName} ${e.lastName}`, employeeId, status: "invited", isDemo: e.isDemo, createdBy: actor.userId })
-        .returning();
-    } else if (!u.employeeId) {
-      await tx.update(users).set({ employeeId }).where(eq(users.id, u.id));
-    }
-    const [hasRole] = await tx.select().from(userRoles).where(and(eq(userRoles.userId, u.id), eq(userRoles.roleId, role.id), isNull(userRoles.revokedAt)));
-    if (!hasRole) await tx.insert(userRoles).values({ userId: u.id, roleId: role.id, scopeType: "organization", grantedBy: actor.userId });
-    await audit(tx, ctx, { action: "employee.invited_to_app", entityType: "employee", entityId: employeeId, facilityId: e.homeFacilityId, after: { userId: u.id } });
-    return u.id;
-  });
+  const userId = await db.transaction((tx) => linkEmployeeLoginTx(tx, actor, ctx, e, parsed.data, role.id, linked ?? byEmail ?? null));
   return { userId, token: await createInvitation(db, userId, actor.userId) };
+}
+
+/**
+ * Creates (or reuses) the employee's login and gives it the Employee role, in one transaction.
+ * `existing` = the user already linked to the employee or holding the email. Shared by single and bulk invites.
+ */
+export async function linkEmployeeLoginTx(
+  tx: Tx,
+  actor: Actor,
+  ctx: AuditContext,
+  e: typeof employees.$inferSelect,
+  email: string,
+  roleId: string,
+  existing: typeof users.$inferSelect | null,
+  extra: Record<string, unknown> = {},
+): Promise<string> {
+  let u = existing;
+  if (!u) {
+    [u] = await tx
+      .insert(users)
+      .values({ organizationId: actor.organizationId, email, displayName: `${e.preferredName ?? e.firstName} ${e.lastName}`, employeeId: e.id, status: "invited", isDemo: e.isDemo, createdBy: actor.userId })
+      .returning();
+  } else if (!u.employeeId) {
+    await tx.update(users).set({ employeeId: e.id }).where(eq(users.id, u.id));
+  }
+  const [hasRole] = await tx.select().from(userRoles).where(and(eq(userRoles.userId, u.id), eq(userRoles.roleId, roleId), isNull(userRoles.revokedAt)));
+  if (!hasRole) await tx.insert(userRoles).values({ userId: u.id, roleId, scopeType: "organization", grantedBy: actor.userId });
+  await audit(tx, ctx, { action: "employee.invited_to_app", entityType: "employee", entityId: e.id, facilityId: e.homeFacilityId, after: { userId: u.id, ...extra } });
+  return u.id;
 }
 
 export async function resendInvitation(db: Db, actor: Actor, ctx: AuditContext, userId: string) {
@@ -198,7 +213,12 @@ export async function setRolePermissions(db: Db, actor: Actor, ctx: AuditContext
  * also shown on screen, so a failed or switched-off email never blocks an invitation.
  */
 export async function emailInvitation(db: Db, actor: Actor, ctx: AuditContext, userId: string, token: string): Promise<{ sent: boolean; error?: string; email?: string }> {
-  const [u] = await db.select({ id: users.id, email: users.email, displayName: users.displayName, employeeId: users.employeeId }).from(users).where(and(eq(users.id, userId), eq(users.organizationId, actor.organizationId)));
+  return sendInvitationEmail(db, ctx, actor.organizationId, actor.displayName, userId, token);
+}
+
+/** The invitation email itself (also used by the bulk-invite sender, which has no signed-in actor). */
+export async function sendInvitationEmail(db: Db, ctx: AuditContext, organizationId: string, inviterName: string, userId: string, token: string): Promise<{ sent: boolean; error?: string; email?: string }> {
+  const [u] = await db.select({ id: users.id, email: users.email, displayName: users.displayName, employeeId: users.employeeId }).from(users).where(and(eq(users.id, userId), eq(users.organizationId, organizationId)));
   if (!u) return { sent: false, error: "User not found." };
   const { sendEmailNow } = await import("./notifications");
   const { appBaseUrl } = await import("./integrations/config");
@@ -206,7 +226,7 @@ export async function emailInvitation(db: Db, actor: Actor, ctx: AuditContext, u
     { userId: u.id, email: u.email, displayName: u.displayName },
     {
       title: "You're invited to Shift HQ",
-      body: `${actor.displayName} invited you to Shift HQ${u.employeeId ? ", where you can see your schedule and pick up open shifts" : ", the scheduling app for your facilities"}.\n\nUse the button below to create your password. The link works once and expires in 7 days.`,
+      body: `${inviterName} invited you to Shift HQ${u.employeeId ? ", where you can see your schedule and pick up open shifts" : ", the scheduling app for your facilities"}.\n\nUse the button below to create your password. The link works once and expires in 7 days.`,
       link: `${appBaseUrl()}/invite/${token}`,
       ctaLabel: "Create my password",
       footer: "If you weren't expecting this, you can ignore this email.",

@@ -21,6 +21,8 @@ export function startReportTimer() {
       // Syncs can take minutes; they don't hold up the report emails.
       const sched = await import("./integration-schedule");
       void sched.runDueSyncs(db);
+      // Bulk app invitations go out a few at a time (own guard; never blocks the rest).
+      void import("./bulk-invites").then((m) => m.runInviteQueue(db)).catch((e) => log.error("bulk_invite.run_failed", { message: (e as Error)?.message }));
       await sched.readCensusIfDue(db);
       const r = await runReportSubscriptions(db);
       if (r.due) log.info("report_subscriptions.run", r);

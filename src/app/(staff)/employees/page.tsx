@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Send, Users } from "lucide-react";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { FacilityPicker } from "@/components/facility-picker";
@@ -8,6 +8,7 @@ import { getDb } from "@/db";
 import { departments, employeePositions, positions } from "@/db/schema";
 import { EMPLOYMENT_TYPE_LABEL, STATUS_LABEL } from "@/lib/format";
 import { requirePermission } from "@/server/context";
+import { can } from "@/server/rbac/access";
 import { listEmployees, type EmployeeFilters } from "@/server/employees";
 import { listFacilities } from "@/server/facilities";
 
@@ -50,7 +51,17 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           <FacilityPicker value={filters.facilityId ?? ""} facilities={facilities.map((f) => ({ id: f.id, name: f.name }))} param="facilityId" allLabel="All buildings" clear={["departmentId"]} />
         </div>
       )}
-      <PageHeader title="Employees" subtitle={`${result.total.toLocaleString()} ${filters.status === "all" ? "" : (STATUS_LABEL[filters.status ?? "active"] ?? "").toLowerCase() + " "}employees · imported from Paycor`} />
+      <PageHeader title="Employees" subtitle={`${result.total.toLocaleString()} ${filters.status === "all" ? "" : (STATUS_LABEL[filters.status ?? "active"] ?? "").toLowerCase() + " "}employees · imported from Paycor`}
+        action={
+          can(actor, "employees.invite") ? (
+            <Button asChild>
+              <Link href={`/employees/invite${filters.facilityId ? `?facilityId=${filters.facilityId}` : ""}`}>
+                <Send /> Invite to the app
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
 
       <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.4fr)_repeat(4,minmax(0,1fr))]" role="search">
         <div className="relative">

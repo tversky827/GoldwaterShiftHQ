@@ -127,6 +127,13 @@
       "when": 1797350761301,
       "tag": "0017_agency_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797357924139,
+      "tag": "0018_invite_queue",
+      "breakpoints": true
     }
   ]
 }

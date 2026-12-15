@@ -120,6 +120,38 @@ export const users = pgTable(
   ],
 );
 
+/**
+ * Bulk "invite to the app" emails, sent a few at a time by the background timer so the
+ * mail service's per-minute limit is never hit. The login (users row, status "invited")
+ * already exists; the one-time link is created when the email is actually sent.
+ */
+export const inviteQueue = pgTable(
+  "invite_queue",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    facilityId: uuid().references(() => facilities.id),
+    employeeId: uuid().notNull().references(() => employees.id),
+    userId: uuid().notNull().references(() => users.id),
+    email: text().notNull(),
+    /** "queued" | "sending" | "sent" | "failed" | "skipped" */
+    status: text().notNull().default("queued"),
+    attempts: integer().notNull().default(0),
+    error: text(),
+    requestedBy: uuid().references(() => users.id),
+    /** Shown in the email ("<name> invited you"). */
+    requestedByName: text().notNull(),
+    claimedAt: ts(),
+    sentAt: ts(),
+    ...timestamps,
+  },
+  (t) => [
+    index("invite_queue_status_idx").on(t.status, t.createdAt),
+    index("invite_queue_fac_idx").on(t.facilityId, t.createdAt),
+    check("invite_queue_status_ck", sql`${t.status} in ('queued','sending','sent','failed','skipped')`),
+  ],
+);
+
 export const sessions = pgTable(
   "sessions",
   {
