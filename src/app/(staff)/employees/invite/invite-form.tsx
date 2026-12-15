@@ -5,14 +5,13 @@ import { ActionForm } from "@/components/ui/action-form";
 import { Checkbox } from "@/components/ui/primitives";
 import { queueBulkInvitesAction } from "./actions";
 
-export function BulkInviteForm({ facilityId, scope, ready, pending, emailOn }: { facilityId: string; scope: string; ready: number; pending: number; emailOn: boolean }) {
+export function BulkInviteForm({ facilityId, ready, pending, emailOn }: { facilityId: string; ready: number; pending: number; emailOn: boolean }) {
   const [resend, setResend] = useState(false);
   const n = ready + (resend ? pending : 0);
   if (!emailOn) return <p className="text-[14px] text-caution">Email isn’t switched on (Settings → Integrations → Email), so invitations can’t be emailed in bulk.</p>;
   return (
     <ActionForm action={queueBulkInvitesAction} submitLabel={n ? `Send ${n} invitation${n === 1 ? "" : "s"}` : "Nobody to invite"} pendingLabel="Starting…" className="space-y-4">
       <input type="hidden" name="facilityId" value={facilityId} />
-      <input type="hidden" name="scope" value={scope} />
       {pending > 0 && (
         <Checkbox
           name="resendPending"

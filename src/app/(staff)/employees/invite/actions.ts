@@ -18,7 +18,7 @@ function kickSender() {
 export async function queueBulkInvitesAction(_: FormState, fd: FormData): Promise<FormState> {
   const facilityId = String(fd.get("facilityId") ?? "");
   const res = await runAction(async ({ db, actor, audit }) => {
-    const r = await queueBulkInvites(db, actor, audit, { facilityId, scope: fd.get("scope") === "all" ? "all" : "scheduled", resendPending: fd.get("resendPending") === "on" });
+    const r = await queueBulkInvites(db, actor, audit, { facilityId, resendPending: fd.get("resendPending") === "on" });
     kickSender();
     const mins = Math.max(1, Math.ceil(r.queued / 25));
     return {

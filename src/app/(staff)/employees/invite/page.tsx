@@ -36,10 +36,9 @@ export default async function BulkInvitePage({ searchParams }: { searchParams: P
   const scopeIds = facilityScope(actor, "employees.invite");
   const facilities = (await listFacilities(db, actor)).filter((f) => scopeIds === "all" || scopeIds.includes(f.id));
   const facilityId = sp.facilityId && facilities.some((f) => f.id === sp.facilityId) ? sp.facilityId : facilities.length === 1 ? facilities[0].id : "";
-  const scope = sp.scope === "all" ? "all" : "scheduled";
-  const qs = (s: string) => `/employees/invite?${new URLSearchParams({ ...(facilityId ? { facilityId } : {}), scope: s })}`;
+  const here = `/employees/invite${facilityId ? `?facilityId=${facilityId}` : ""}`;
 
-  const preview = facilityId ? await bulkInvitePreview(db, actor, facilityId, scope) : null;
+  const preview = facilityId ? await bulkInvitePreview(db, actor, facilityId) : null;
   const progress = facilityId ? await bulkInviteProgress(db, actor, facilityId) : null;
 
   return (
@@ -54,7 +53,7 @@ export default async function BulkInvitePage({ searchParams }: { searchParams: P
           </Link>
         }
         title="Invite to the app"
-        subtitle="Email everyone at a building a private link to the Shift HQ phone app, in one go."
+        subtitle="Email a building’s CNAs and nurses a private link to the Shift HQ phone app, in one go."
       />
 
       {!preview ? (
@@ -64,20 +63,13 @@ export default async function BulkInvitePage({ searchParams }: { searchParams: P
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-5">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Who to include">
-              {[
-                ["scheduled", "People we schedule"],
-                ["all", "Everyone at this building"],
-              ].map(([k, label]) => (
-                <Link key={k} href={qs(k)} role="tab" aria-selected={preview.scope === k} className={cn("rounded-full border px-4 py-1.5 text-[14px] font-medium transition-colors", preview.scope === k ? "border-accent bg-accent text-white" : "border-line-strong bg-surface text-ink-2 hover:bg-fill")}>
-                  {label}
-                </Link>
-              ))}
-            </div>
-            {preview.scopeFellBack && <p className="text-[13px] text-caution">{preview.facility.name} has no staffing budget yet, so everyone is shown.</p>}
-            <p className="text-[14px] text-muted">
-              {preview.total} active {preview.scope === "scheduled" ? "employees in the job types this building schedules (for example CNAs and nurses)" : "employees whose home building is " + preview.facility.name}.
-            </p>
+            {preview.hasBudget ? (
+              <p className="text-[14px] text-muted">
+                {preview.total} active CNAs and nurses (the job types {preview.facility.name} schedules) whose home building this is. Other staff don’t need the app; their hours still come in from AOD for reports.
+              </p>
+            ) : (
+              <p className="text-[14px] text-caution">{preview.facility.name} has no staffing budget yet, so nobody is scheduled there. Import its staffing first (Facilities → Import staffing).</p>
+            )}
 
             {ORDER.filter((g) => preview.groups[g].length).map((g) => (
               <Card key={g}>
@@ -123,7 +115,7 @@ export default async function BulkInvitePage({ searchParams }: { searchParams: P
             <Card>
               <CardHeader title={`Invite ${preview.facility.name}`} description={`${preview.groups.ready.length} ready${preview.groups.pending.length ? ` · ${preview.groups.pending.length} invited, not joined` : ""}`} action={<Send className="size-5 text-accent" />} />
               <CardBody>
-                <BulkInviteForm facilityId={facilityId} scope={preview.scope} ready={preview.groups.ready.length} pending={preview.groups.pending.length} emailOn={emailStatus().on} />
+                <BulkInviteForm facilityId={facilityId} ready={preview.groups.ready.length} pending={preview.groups.pending.length} emailOn={emailStatus().on} />
               </CardBody>
             </Card>
             {progress && (progress.waiting || progress.sent || progress.failed.length) ? (
@@ -161,7 +153,7 @@ export default async function BulkInvitePage({ searchParams }: { searchParams: P
                     </>
                   )}
                   <Button asChild variant="quiet" size="sm">
-                    <Link href={qs(preview.scope)}>Refresh</Link>
+                    <Link href={here}>Refresh</Link>
                   </Button>
                 </CardBody>
               </Card>

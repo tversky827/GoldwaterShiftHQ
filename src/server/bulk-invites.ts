@@ -1,9 +1,9 @@
 /**
  * Bulk "invite to the app" for one building.
  *
- * 1. Preview: every active employee whose home building it is (optionally only the job
- *    types the building schedules, e.g. CNAs and nurses), sorted into "ready" and the
- *    reasons the rest can't be invited (already joined, no email in Paycor, an email two
+ * 1. Preview: every active employee whose home building it is AND who can fill a job type
+ *    the building schedules from its staffing budget (at Goldwater: CNAs and nurses; owner,
+ *    2026-12-15: nobody else needs the app), sorted into "ready" and the reasons the rest can't be invited (already joined, no email in Paycor, an email two
  *    people share, ...).
  * 2. Queue: creates each person's login (status "invited", linked to their Paycor
  *    employee record, Employee role) and one row in invite_queue.
@@ -22,7 +22,6 @@ import { assertCan, can, type Actor } from "./rbac/access";
 import { scheduledPositionIds } from "./scheduling/schedules";
 import { linkEmployeeLoginTx, sendInvitationEmail } from "./users";
 
-export type BulkInviteScope = "scheduled" | "all";
 export type BulkInviteGroup = "ready" | "pending" | "sending" | "joined" | "no_email" | "shared_email" | "email_in_use" | "disabled";
 
 export const GROUP_LABELS: Record<BulkInviteGroup, { title: string; help: string }> = {
@@ -47,7 +46,7 @@ export interface BulkInvitePerson {
 
 const emailOk = (v: string | null | undefined): v is string => !!v && z.string().email().safeParse(v.trim()).success;
 
-export async function bulkInvitePreview(db: Db, actor: Actor, facilityId: string, scope: BulkInviteScope) {
+export async function bulkInvitePreview(db: Db, actor: Actor, facilityId: string) {
   assertCan(actor, "employees.invite", { facilityId });
   const [facility] = await db.select({ id: facilities.id, name: facilities.name }).from(facilities).where(and(eq(facilities.id, facilityId), eq(facilities.organizationId, actor.organizationId)));
   if (!facility) throw new NotFoundError("Building");
@@ -69,11 +68,10 @@ export async function bulkInvitePreview(db: Db, actor: Actor, facilityId: string
         .where(inArray(employeePositions.employeeId, empIds))
     : [];
   const scheduled = await scheduledPositionIds(db, facilityId);
-  // A building without a staffing budget can't say who's scheduled: fall back to everyone.
-  const effectiveScope: BulkInviteScope = scope === "scheduled" && scheduled.size ? "scheduled" : "all";
   const jobsOf = new Map<string, typeof posRows>();
   for (const r of posRows) jobsOf.set(r.employeeId, [...(jobsOf.get(r.employeeId) ?? []), r]);
-  const inScope = emps.filter((e) => effectiveScope === "all" || (jobsOf.get(e.id) ?? []).some((p) => scheduled.has(p.positionId) || (p.alsoFills ?? []).some((x) => scheduled.has(x))));
+  // No staffing budget = nobody is scheduled there yet = nobody to invite.
+  const inScope = emps.filter((e) => (jobsOf.get(e.id) ?? []).some((p) => scheduled.has(p.positionId) || (p.alsoFills ?? []).some((x) => scheduled.has(x))));
 
   const ids = inScope.map((e) => e.id);
   const emails = [...new Set(inScope.map((e) => e.email?.trim().toLowerCase()).filter(emailOk))];
@@ -114,14 +112,14 @@ export async function bulkInvitePreview(db: Db, actor: Actor, facilityId: string
     else g = "ready";
     groups[g].push(person);
   }
-  return { facility, scope: effectiveScope, scopeFellBack: scope === "scheduled" && effectiveScope === "all", total: inScope.length, groups };
+  return { facility, hasBudget: scheduled.size > 0, total: inScope.length, groups };
 }
 
 /** Creates the logins and queues the emails. Returns how many were queued. */
-export async function queueBulkInvites(db: Db, actor: Actor, ctx: AuditContext, input: { facilityId: string; scope: BulkInviteScope; resendPending: boolean }) {
+export async function queueBulkInvites(db: Db, actor: Actor, ctx: AuditContext, input: { facilityId: string; resendPending: boolean }) {
   const { emailStatus } = await import("./notifications");
   if (!emailStatus().on) throw new AppError("Email isn't switched on, so invitations can't be emailed. Invite people one at a time from their employee page (it shows a link to copy).");
-  const preview = await bulkInvitePreview(db, actor, input.facilityId, input.scope);
+  const preview = await bulkInvitePreview(db, actor, input.facilityId);
   const [role] = await db.select().from(roles).where(and(eq(roles.organizationId, actor.organizationId), eq(roles.key, "employee")));
   if (!role) throw new AppError("The Employee role is missing. Ask a corporate administrator.");
 
@@ -149,7 +147,7 @@ export async function queueBulkInvites(db: Db, actor: Actor, ctx: AuditContext, 
       if (!(err instanceof AppError)) log.warn("bulk_invite.skip", { employeeId: e.id, message: (err as Error)?.message });
     }
   }
-  await audit(db, ctx, { action: "employee.bulk_invite_queued", entityType: "facility", entityId: input.facilityId, facilityId: input.facilityId, after: { queued, skipped, scope: preview.scope, resendPending: input.resendPending } });
+  await audit(db, ctx, { action: "employee.bulk_invite_queued", entityType: "facility", entityId: input.facilityId, facilityId: input.facilityId, after: { queued, skipped, resendPending: input.resendPending } });
   return { queued, skipped };
 }
 

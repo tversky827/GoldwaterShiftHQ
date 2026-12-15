@@ -1,7 +1,7 @@
-import { and, eq, isNull, notInArray } from "drizzle-orm";
+import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
-import { employees, inviteQueue, roles, userRoles, users } from "@/db/schema";
+import { employeePositions, employees, inviteQueue, positions, roles, userRoles, users } from "@/db/schema";
 import { bulkInvitePreview, queueBulkInvites, retryFailedInvites, runInviteQueue } from "@/server/bulk-invites";
 import { clearProviders, registerProvider } from "@/server/notifications";
 import type { OutgoingMessage } from "@/server/notify-providers";
@@ -29,11 +29,19 @@ describe("bulk invite to the app", () => {
     const sched = await actorFor(db, "scheduler@demo.test");
     const mgr = await facilityByCode(db, "MGR");
     const linked = (await db.select({ id: users.employeeId }).from(users)).map((u) => u.id).filter((x): x is string => !!x);
-    const emps = await db
-      .select()
-      .from(employees)
-      .where(and(eq(employees.homeFacilityId, mgr.id), eq(employees.employmentStatus, "active"), eq(employees.isRegionalPool, false), notInArray(employees.id, linked)))
-      .limit(5);
+    const mgrActive = and(eq(employees.homeFacilityId, mgr.id), eq(employees.employmentStatus, "active"), eq(employees.isRegionalPool, false), notInArray(employees.id, linked));
+    const emps = (
+      await db.select({ e: employees }).from(employees).innerJoin(employeePositions, eq(employeePositions.employeeId, employees.id)).innerJoin(positions, eq(positions.id, employeePositions.positionId)).where(and(mgrActive, eq(positions.code, "CNA"))).limit(5)
+    ).map((r) => r.e);
+    // Someone in a job type the building doesn't schedule (e.g. dietary): never offered the app.
+    const [other] = (
+      await db
+        .select({ e: employees })
+        .from(employees)
+        .where(and(mgrActive, sql`not exists (select 1 from employee_positions ep join positions p on p.id = ep.position_id where ep.employee_id = ${employees.id} and p.code in ('CNA','LPN','RN'))`))
+        .limit(1)
+    ).map((r) => r.e);
+    expect(other).toBeTruthy();
     expect(emps.length).toBe(5);
     const [a, b, c, d, e] = emps;
     // Clear everyone else's email so only these people are in play.
@@ -42,19 +50,21 @@ describe("bulk invite to the app", () => {
     await db.update(employees).set({ email: "shared@example.com" }).where(eq(employees.id, c.id));
     await db.update(employees).set({ email: "SHARED@example.com" }).where(eq(employees.id, d.id));
     await db.update(employees).set({ email: "scheduler@demo.test" }).where(eq(employees.id, e.id));
+    await db.update(employees).set({ email: "dietary.person@example.com" }).where(eq(employees.id, other.id));
 
-    const p1 = await bulkInvitePreview(db, sched, mgr.id, "all");
+    const p1 = await bulkInvitePreview(db, sched, mgr.id);
     const groupOf = (p: typeof p1, id: string) => (Object.entries(p.groups).find(([, list]) => list.some((x) => x.employeeId === id)) ?? [])[0];
     expect(groupOf(p1, a.id)).toBe("ready");
     expect(groupOf(p1, b.id)).toBe("no_email");
     expect(groupOf(p1, c.id)).toBe("shared_email");
     expect(groupOf(p1, d.id)).toBe("shared_email");
     expect(groupOf(p1, e.id)).toBe("email_in_use");
+    expect(groupOf(p1, other.id)).toBeUndefined();
     expect(p1.groups.ready.map((x) => x.employeeId)).toEqual([a.id]);
 
-    const q = await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, scope: "all", resendPending: false });
+    const q = await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, resendPending: false });
     expect(q).toEqual({ queued: 1, skipped: 0 });
-    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id, "all"), a.id)).toBe("sending");
+    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id), a.id)).toBe("sending");
     const [u] = await db.select().from(users).where(eq(users.employeeId, a.id));
     expect(u).toMatchObject({ email: "a.person@example.com", status: "invited" });
     const [empRole] = await db.select().from(roles).where(and(eq(roles.organizationId, sched.organizationId), eq(roles.key, "employee")));
@@ -68,9 +78,9 @@ describe("bulk invite to the app", () => {
     expect(await runInviteQueue(db, { gapMs: 0 })).toEqual({ sent: 0, failed: 0, skipped: 0 });
 
     // Not joined yet: offered as "pending", and a fresh link can be sent.
-    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id, "all"), a.id)).toBe("pending");
-    await expect(queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, scope: "all", resendPending: false })).rejects.toThrow(/nobody to invite/);
-    expect(await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, scope: "all", resendPending: true })).toEqual({ queued: 1, skipped: 0 });
+    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id), a.id)).toBe("pending");
+    await expect(queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, resendPending: false })).rejects.toThrow(/nobody to invite/);
+    expect(await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, resendPending: true })).toEqual({ queued: 1, skipped: 0 });
 
     // The mail service pushes back: retried on later runs, then marked failed after 3 tries.
     failing = true;
@@ -84,12 +94,12 @@ describe("bulk invite to the app", () => {
     expect(sent.map((s) => s.to)).toEqual(["a.person@example.com"]);
 
     // Joined in the meantime: a queued resend is skipped, not emailed.
-    expect(await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, scope: "all", resendPending: true })).toEqual({ queued: 1, skipped: 0 });
+    expect(await queueBulkInvites(db, sched, ctxFor(sched), { facilityId: mgr.id, resendPending: true })).toEqual({ queued: 1, skipped: 0 });
     await db.update(users).set({ status: "active" }).where(eq(users.id, u.id));
     sent.length = 0;
     expect(await runInviteQueue(db, { gapMs: 0 })).toEqual({ sent: 0, failed: 0, skipped: 1 });
     expect(sent).toHaveLength(0);
-    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id, "all"), a.id)).toBe("joined");
+    expect(groupOf(await bulkInvitePreview(db, sched, mgr.id), a.id)).toBe("joined");
   });
 
   it("is limited to people who may invite at that building", async () => {
@@ -97,7 +107,7 @@ describe("bulk invite to the app", () => {
     const sched = await actorFor(db, "scheduler@demo.test");
     const mgr = await facilityByCode(db, "MGR");
     const crk = await facilityByCode(db, "CRK");
-    await expect(bulkInvitePreview(db, viewer, mgr.id, "all")).rejects.toThrow();
-    await expect(bulkInvitePreview(db, sched, crk.id, "all")).rejects.toThrow();
+    await expect(bulkInvitePreview(db, viewer, mgr.id)).rejects.toThrow();
+    await expect(bulkInvitePreview(db, sched, crk.id)).rejects.toThrow();
   });
 });
