@@ -24,16 +24,17 @@ describe("agency staff on the schedule", () => {
     expect(shift).toBeTruthy();
     const before = await weekView(db, sched, mgr.id, week);
 
-    await expect(bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, count: 2, workerName: "Maria" })).rejects.toThrow(/only when booking one/);
-    const [one] = await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: "  Maria   S. ", note: "via app" });
-    const rest = await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, count: shift.requiredCount - 1 });
-    expect(rest).toHaveLength(shift.requiredCount - 1);
+    // A name is always required, one person per booking.
+    await expect(bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: "  " })).rejects.toThrow(/agency worker's name/);
+    const one = await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: "  Maria   S. ", note: "via app" });
+    const rest: string[] = [];
+    for (let i = 1; i < shift.requiredCount; i++) rest.push(await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: `Worker ${i}` }));
 
     const [row] = await db.select().from(agencyBookings).where(eq(agencyBookings.id, one));
     expect(row).toMatchObject({ agency: "Clipboard", workerName: "Maria S.", status: "booked", facilityId: mgr.id });
 
     // Full now: no more agency, no employee, not offered as an open shift.
-    await expect(bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id })).rejects.toThrow(/fully staffed/);
+    await expect(bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: "One too many" })).rejects.toThrow(/fully staffed/);
     const [emp] = await db.select().from(employees).where(and(eq(employees.homeFacilityId, mgr.id), eq(employees.employmentStatus, "active")));
     const res = await assignEmployee(db, sched, ctxFor(sched), { shiftId: shift.id, employeeId: emp.id });
     expect(res.status).toBe("blocked");
@@ -44,7 +45,7 @@ describe("agency staff on the schedule", () => {
     const after = await weekView(db, sched, mgr.id, week);
     expect(after.totals.filled).toBe(before.totals.filled + shift.requiredCount);
     const cell = after.rows.flatMap((r) => r.cells.flatMap((c) => c ?? [])).find((c) => c.shiftId === shift.id)!;
-    expect(cell.agency.map((a) => a.label).sort()).toEqual([...Array(shift.requiredCount - 1).fill("Agency"), "Maria S."].sort());
+    expect(cell.agency.map((a) => a.label).sort()).toEqual([...rest.map((_, i) => `Worker ${i + 1}`), "Maria S."].sort());
     const month = await monthView(db, sched, mgr.id, shift.workDate.slice(0, 7));
     expect(month.days.find((d) => d.date === shift.workDate)!.shifts.flatMap((s) => s.people)).toContain("Maria S. (agency)");
 
@@ -61,7 +62,7 @@ describe("agency staff on the schedule", () => {
     const week = addDaysStr(weekStartOf(new Date().toISOString().slice(0, 10), 0), 35);
     const { schedule } = await ensureWeek(db, sched, ctxFor(sched), mgr.id, week);
     const [shift] = await db.select().from(shifts).where(eq(shifts.scheduleId, schedule.id));
-    await expect(bookAgency(db, viewer, ctxFor(viewer), { shiftId: shift.id })).rejects.toThrow();
+    await expect(bookAgency(db, viewer, ctxFor(viewer), { shiftId: shift.id, workerName: "Someone" })).rejects.toThrow();
   });
 
   it("another Goldwater staff member can be typed into an opening by name", async () => {
@@ -71,10 +72,8 @@ describe("agency staff on the schedule", () => {
     const { schedule } = await ensureWeek(db, sched, ctxFor(sched), mgr.id, week);
     const [shift] = await db.select().from(shifts).where(and(eq(shifts.scheduleId, schedule.id), gte(shifts.requiredCount, 2)));
     await expect(bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, kind: "staff", workerName: "  " })).rejects.toThrow(/name/);
-    // Staff fill-ins are always one person, whatever count is sent.
-    const ids = await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, kind: "staff", workerName: "Dana N. (DON)", count: 3 });
-    expect(ids).toHaveLength(1);
-    const [row] = await db.select().from(agencyBookings).where(eq(agencyBookings.id, ids[0]));
+    const id = await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, kind: "staff", workerName: "Dana N. (DON)" });
+    const [row] = await db.select().from(agencyBookings).where(eq(agencyBookings.id, id));
     expect(row).toMatchObject({ kind: "staff", agency: "Goldwater staff", workerName: "Dana N. (DON)", status: "booked" });
 
     const view = await weekView(db, sched, mgr.id, week);
@@ -82,6 +81,6 @@ describe("agency staff on the schedule", () => {
     expect(cell.agency).toEqual([expect.objectContaining({ kind: "staff", label: "Dana N. (DON)" })]);
     const month = await monthView(db, sched, mgr.id, shift.workDate.slice(0, 7));
     expect(month.days.find((d) => d.date === shift.workDate)!.shifts.flatMap((s) => s.people)).toContain("Dana N. (DON) (staff)");
-    await cancelAgencyBooking(db, sched, ctxFor(sched), ids[0]);
+    await cancelAgencyBooking(db, sched, ctxFor(sched), id);
   });
 });

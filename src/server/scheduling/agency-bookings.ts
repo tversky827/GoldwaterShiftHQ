@@ -31,25 +31,21 @@ async function shiftFor(db: Db, actor: Actor, shiftId: string) {
   return r.shift;
 }
 
-export async function bookAgency(db: Db, actor: Actor, ctx: AuditContext, input: { shiftId: string; kind?: FillKind; agency?: string; workerName?: string; note?: string; count?: number }) {
+/** Fills ONE opening with a named agency worker or Goldwater staff member (owner, 2026-12-15: always one at a time, name required). */
+export async function bookAgency(db: Db, actor: Actor, ctx: AuditContext, input: { shiftId: string; kind?: FillKind; agency?: string; workerName?: string; note?: string }) {
   const shift = await shiftFor(db, actor, input.shiftId);
   const kind: FillKind = input.kind === "staff" ? "staff" : "agency";
-  const count = kind === "staff" ? 1 : Math.min(Math.max(Math.trunc(input.count ?? 1), 1), 20);
-  if (kind === "staff" && !clean(input.workerName, 1)) throw new AppError("Type the staff member's name.");
-  if (count > 1 && clean(input.workerName, 1)) throw new AppError("Add a name only when booking one person.");
+  const workerName = clean(input.workerName, 80);
+  if (!workerName) throw new AppError(kind === "staff" ? "Type the staff member's name." : "Type the agency worker's name.");
   const agency = kind === "staff" ? STAFF_LABEL : (clean(input.agency, 60) ?? DEFAULT_AGENCY);
   return withFriendlyDbErrors(db, async (tx) => {
-    const ids: string[] = [];
-    for (let i = 0; i < count; i++) {
-      const [row] = await tx
-        .insert(agencyBookings)
-        .values({ organizationId: actor.organizationId, facilityId: shift.facilityId, shiftId: shift.id, kind, agency, workerName: clean(input.workerName, 80), note: clean(input.note, 200), createdBy: actor.userId })
-        .returning({ id: agencyBookings.id });
-      ids.push(row.id);
-      await audit(tx, ctx, { action: "agency_booking.created", entityType: "agency_booking", entityId: row.id, facilityId: shift.facilityId, after: { shiftId: shift.id, kind, agency, named: !!input.workerName?.trim() } });
-    }
+    const [row] = await tx
+      .insert(agencyBookings)
+      .values({ organizationId: actor.organizationId, facilityId: shift.facilityId, shiftId: shift.id, kind, agency, workerName, note: clean(input.note, 200), createdBy: actor.userId })
+      .returning({ id: agencyBookings.id });
+    await audit(tx, ctx, { action: "agency_booking.created", entityType: "agency_booking", entityId: row.id, facilityId: shift.facilityId, after: { shiftId: shift.id, kind, agency } });
     await refreshShiftMarket(tx, ctx, shift.id);
-    return ids;
+    return row.id;
   });
 }
 

@@ -736,14 +736,12 @@ function OverBudgetDialog({ label, mode, message, pending, onClose, onSubmit }: 
 
 const AGENCY_KEY = "shq_last_agency";
 
-function AgencyDialog({ label, open, pending, onClose, onSubmit }: { label: string; open: number; pending: boolean; onClose: () => void; onSubmit: (v: { kind: "agency" | "staff"; agency: string; workerName: string; note: string; count: number }) => void }) {
+function AgencyDialog({ label, pending, onClose, onSubmit }: { label: string; open: number; pending: boolean; onClose: () => void; onSubmit: (v: { kind: "agency" | "staff"; agency: string; workerName: string; note: string }) => void }) {
   const [kind, setKind] = useState<"agency" | "staff">("agency");
   const [agency, setAgency] = useState(() => (typeof window !== "undefined" && window.localStorage.getItem(AGENCY_KEY)) || "Clipboard");
-  const [count, setCount] = useState(1);
   const [workerName, setWorkerName] = useState("");
   const [note, setNote] = useState("");
   const staff = kind === "staff";
-  const n = staff ? 1 : count;
   return (
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -779,32 +777,16 @@ function AgencyDialog({ label, open, pending, onClose, onSubmit }: { label: stri
               <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Dana N. (DON)" autoFocus />
             </label>
           ) : (
-            <>
-              <div className="mt-4 grid grid-cols-[1fr_auto] gap-3">
-                <label className="block text-[13px] font-medium text-ink-2">
-                  Agency
-                  <Input value={agency} onChange={(e) => setAgency(e.target.value)} className="mt-1.5" maxLength={60} />
-                </label>
-                {open > 1 && (
-                  <label className="block text-[13px] font-medium text-ink-2">
-                    How many
-                    <Select value={count} onChange={(e) => setCount(Number(e.target.value))} className="mt-1.5 w-auto">
-                      {Array.from({ length: open }, (_, k) => k + 1).map((x) => (
-                        <option key={x} value={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                )}
-              </div>
-              {count === 1 && (
-                <label className="mt-4 block text-[13px] font-medium text-ink-2">
-                  Name (optional)
-                  <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Maria S." />
-                </label>
-              )}
-            </>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <label className="block text-[13px] font-medium text-ink-2">
+                Agency
+                <Input value={agency} onChange={(e) => setAgency(e.target.value)} className="mt-1.5" maxLength={60} />
+              </label>
+              <label className="block text-[13px] font-medium text-ink-2">
+                Name
+                <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Maria S." autoFocus />
+              </label>
+            </div>
           )}
           <label className="mt-4 block text-[13px] font-medium text-ink-2">
             Note (optional)
@@ -815,13 +797,13 @@ function AgencyDialog({ label, open, pending, onClose, onSubmit }: { label: stri
               Cancel
             </Button>
             <Button
-              disabled={pending || (staff ? !workerName.trim() : !agency.trim())}
+              disabled={pending || !workerName.trim() || (!staff && !agency.trim())}
               onClick={() => {
                 if (!staff) window.localStorage.setItem(AGENCY_KEY, agency.trim());
-                onSubmit({ kind, agency: staff ? "" : agency.trim(), workerName: n === 1 ? workerName : "", note, count: n });
+                onSubmit({ kind, agency: staff ? "" : agency.trim(), workerName, note });
               }}
             >
-              {staff ? "Add to shift" : n > 1 ? `Book ${n} agency` : "Book agency"}
+              {staff ? "Add to shift" : "Book agency"}
             </Button>
           </div>
         </Dialog.Content>

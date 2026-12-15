@@ -168,10 +168,10 @@ export async function publishMonthAction(facilityId: string, month: string): Pro
   return done(r);
 }
 
-export async function bookAgencyAction(shiftId: string, input: { kind?: "agency" | "staff"; agency: string; workerName: string; note: string; count: number }): Promise<BoardResult> {
+export async function bookAgencyAction(shiftId: string, input: { kind?: "agency" | "staff"; agency: string; workerName: string; note: string }): Promise<BoardResult> {
   const r = await runAction(async ({ db, actor, audit }) => {
-    const ids = await bookAgency(db, actor, audit, { shiftId, ...input });
-    return { ok: true, message: input.kind === "staff" ? `${input.workerName.trim()} added to the shift.` : ids.length === 1 ? "Agency booking added." : `${ids.length} agency bookings added.` };
+    await bookAgency(db, actor, audit, { shiftId, ...input });
+    return { ok: true, message: `${input.workerName.trim()} added to the shift.` };
   });
   revalidatePath("/schedule");
   return done(r);
