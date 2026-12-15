@@ -12,6 +12,7 @@
  * on the last opening at the same moment, exactly one wins and the other is
  * offered the waitlist.
  */
+import { filledSql } from "../scheduling/filled";
 import { expandPositions } from "../scheduling/qualifications";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
@@ -65,7 +66,7 @@ const listingCols = {
   organizationId: facilities.organizationId,
   positionCode: positions.code,
   positionName: positions.name,
-  filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')`,
+  filled: filledSql(),
   isCallout: sql<boolean>`exists (select 1 from ${callouts} co where co.listing_id = ${marketplaceListings.id})`,
 };
 

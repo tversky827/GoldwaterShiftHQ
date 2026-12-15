@@ -11,6 +11,7 @@
  * Placing pool staff: `pool.manage` (pool manager) or `schedules.manage` at the
  * facility. Every placement runs the same rules engine as any assignment.
  */
+import { filledSql } from "./scheduling/filled";
 import { positionsThatCanFill } from "./scheduling/qualifications";
 import { and, asc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
@@ -174,7 +175,7 @@ export async function poolDashboard(db: Db, actor: Actor, opts: { weekOffset?: n
             startsAt: shifts.startsAt,
             endsAt: shifts.endsAt,
             requiredCount: shifts.requiredCount,
-            filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')`,
+            filled: filledSql(),
             listed: sql<boolean>`exists (select 1 from ${marketplaceListings} ml where ml.shift_id = ${shifts.id} and ml.status in ('scheduled','open'))`,
           })
           .from(shifts)

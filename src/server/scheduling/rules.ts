@@ -14,6 +14,7 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db";
 import {
+  agencyBookings,
   employeeAvailability,
   employeeCredentials,
   employeeFacilityAuthorizations,
@@ -109,10 +110,12 @@ export async function evaluateAssignment(db: Db | Tx, input: EvaluateInput): Pro
   // --- Always-on integrity checks
   if (emp.employmentStatus === "inactive" || emp.employmentStatus === "terminated") add(undefined, "employee_active", "Active employee", `${emp.firstName} is ${emp.employmentStatus} in Paycor.`, "hard_block", false);
   else if (emp.employmentStatus === "leave") add(undefined, "employee_active", "Active employee", `${emp.firstName} is on leave in Paycor.`, "approval_required", true);
-  const [{ filled }] = await db
+  let [{ filled }] = await db
     .select({ filled: sql<number>`count(*)::int` })
     .from(shiftAssignments)
     .where(and(eq(shiftAssignments.shiftId, shift.id), eq(shiftAssignments.status, "assigned"), ignoreSql));
+  const [{ agency }] = await db.select({ agency: sql<number>`count(*)::int` }).from(agencyBookings).where(and(eq(agencyBookings.shiftId, shift.id), eq(agencyBookings.status, "booked")));
+  filled += agency;
   if (shift.status !== "active") add(undefined, "shift_capacity", "Open slot", "This shift has been cancelled.", "hard_block", false);
   else if (filled >= shift.requiredCount) add(undefined, "shift_capacity", "Open slot", `This shift is fully staffed (${filled}/${shift.requiredCount}).`, "hard_block", false);
 

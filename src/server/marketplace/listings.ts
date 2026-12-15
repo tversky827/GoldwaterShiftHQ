@@ -7,6 +7,7 @@
  * expiring        expiresAt (default: N hours before the shift, from settings)
  * withdraw        withdrawListing (pending claims are cancelled and told why)
  */
+import { filledSql } from "../scheduling/filled";
 import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { callouts, departments, employees, facilities, marketplaceListings, positions, shiftAssignments, shiftClaims, shifts, shiftSwapRequests, shiftWaitlists, users } from "@/db/schema";
@@ -41,7 +42,7 @@ export async function publishOpenShifts(db: Db, actor: Actor, ctx: AuditContext,
   if (!ids.length) throw new AppError("Choose at least one shift to publish.");
   const incentive = input.incentiveText?.trim().slice(0, 140) || null;
   const rows = await db
-    .select({ shift: shifts, facility: facilities, filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')` })
+    .select({ shift: shifts, facility: facilities, filled: filledSql() })
     .from(shifts)
     .innerJoin(facilities, eq(facilities.id, shifts.facilityId))
     .where(inArray(shifts.id, ids));
@@ -141,7 +142,7 @@ export async function unfilledShifts(db: Db, actor: Actor, facilityId: string, d
       departmentName: departments.name,
       positionCode: positions.code,
       positionName: positions.name,
-      filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')`,
+      filled: filledSql(),
       listing: sql<string | null>`(select ml.status::text from ${marketplaceListings} ml where ml.shift_id = ${shifts.id} and ml.status in ('scheduled','open') limit 1)`,
     })
     .from(shifts)
@@ -164,7 +165,7 @@ export async function facilityMarketplace(db: Db, actor: Actor, facilityId: stri
       requiredCount: shifts.requiredCount,
       positionCode: positions.code,
       positionName: positions.name,
-      filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')`,
+      filled: filledSql(),
       pendingClaims: sql<number>`(select count(*)::int from ${shiftClaims} c where c.listing_id = ${marketplaceListings.id} and c.status = 'pending')`,
       waitlist: sql<number>`(select count(*)::int from ${shiftWaitlists} w where w.shift_id = ${shifts.id} and w.status in ('waiting','offered'))`,
       isCallout: sql<boolean>`exists (select 1 from ${callouts} co where co.listing_id = ${marketplaceListings.id})`,

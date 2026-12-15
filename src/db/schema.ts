@@ -872,6 +872,33 @@ export const facilityCensus = pgTable(
  * these come from the agency's daily "Verified Shifts" file (emailed by Hex, or uploaded). One row
  * per shift; a newer file for the same building and day replaces that day's rows.
  */
+/**
+ * Agency staff booked into a schedule slot (entered by the scheduler until the
+ * agency's API can send bookings). A booking fills one opening of the shift,
+ * like an assignment; the database counts both against required_count.
+ */
+export const agencyBookings = pgTable(
+  "agency_bookings",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    facilityId: uuid().notNull().references(() => facilities.id),
+    shiftId: uuid().notNull().references(() => shifts.id),
+    agency: text().notNull(),
+    /** Optional: the agency often sends the name late, or masked. */
+    workerName: text(),
+    note: text(),
+    /** "booked" | "cancelled" */
+    status: text().notNull().default("booked"),
+    createdBy: uuid().references(() => users.id),
+    cancelledAt: ts(),
+    cancelledBy: uuid().references(() => users.id),
+    cancelReason: text(),
+    ...timestamps,
+  },
+  (t) => [index("agency_bookings_shift_idx").on(t.shiftId), index("agency_bookings_fac_idx").on(t.facilityId, t.createdAt), check("agency_bookings_status_ck", sql`${t.status} in ('booked','cancelled')`)],
+);
+
 export const agencyShifts = pgTable(
   "agency_shifts",
   {

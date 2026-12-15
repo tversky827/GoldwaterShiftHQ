@@ -17,6 +17,7 @@
  *
  * Periods are facility-local calendar dates, inclusive. Scope: `reports.view`.
  */
+import { filledSql } from "./scheduling/filled";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import {
@@ -206,7 +207,7 @@ export async function laborReport(db: Db, actor: Actor, filter: ReportFilter = {
           required: shifts.requiredCount,
           paid: shifts.paidHours,
           source: shifts.source,
-          filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status in ('assigned','completed'))`,
+          filled: filledSql(shifts.id, "'assigned','completed'"),
           poolFilled: sql<number>`(select count(*)::int from ${shiftAssignments} sa join ${employees} e on e.id = sa.employee_id where sa.shift_id = ${shifts.id} and sa.status in ('assigned','completed') and e.is_regional_pool)`,
         })
         .from(shifts)

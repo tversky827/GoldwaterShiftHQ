@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/context";
 import { addDaysStr } from "@/lib/tz";
+import { bookAgency, cancelAgencyBooking } from "@/server/scheduling/agency-bookings";
 import { assignEmployee, decideApproval, unassign } from "@/server/scheduling/assignments";
 import { decideExtraShift, requestExtraOpening, requestExtraShift } from "@/server/scheduling/extra-shifts";
 import { addManualShift, adjustRequired, copyWeek, ensureMonth, ensureWeek, NeedsApprovalError, publishMonth, publishWeek } from "@/server/scheduling/schedules";
@@ -162,6 +163,24 @@ export async function publishMonthAction(facilityId: string, month: string): Pro
     const res = await publishMonth(db, actor, audit, facilityId, month);
     const who = `${res.notified} employee${res.notified === 1 ? "" : "s"} notified`;
     return { ok: true, message: `Published ${res.weeks} week${res.weeks === 1 ? "" : "s"}; ${who}${res.missing ? `. ${res.missing} week${res.missing === 1 ? " hasn't" : "s haven't"} been created yet` : ""}.` };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function bookAgencyAction(shiftId: string, input: { agency: string; workerName: string; note: string; count: number }): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    const ids = await bookAgency(db, actor, audit, { shiftId, ...input });
+    return { ok: true, message: ids.length === 1 ? "Agency booking added." : `${ids.length} agency bookings added.` };
+  });
+  revalidatePath("/schedule");
+  return done(r);
+}
+
+export async function cancelAgencyAction(bookingId: string): Promise<BoardResult> {
+  const r = await runAction(async ({ db, actor, audit }) => {
+    await cancelAgencyBooking(db, actor, audit, bookingId);
+    return { ok: true, message: "Agency booking removed. The opening is available again." };
   });
   revalidatePath("/schedule");
   return done(r);

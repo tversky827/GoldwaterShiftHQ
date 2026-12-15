@@ -13,6 +13,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db";
 import { callouts, employeeFacilityAuthorizations, employeePositions, employees, facilities, marketplaceListings, positions, shiftAssignments, shiftClaims, shifts, shiftWaitlists, users } from "@/db/schema";
 import { audit, type AuditContext } from "../audit";
+import { filledCountOf } from "../scheduling/filled";
 import { notify, usersForEmployees } from "../notifications";
 
 export type AudienceScope = "home" | "authorized";
@@ -20,10 +21,8 @@ export const audienceScope = (a: unknown): AudienceScope => ((a as { scope?: str
 
 export const LIVE: ("scheduled" | "open")[] = ["scheduled", "open"];
 
-export async function filledCount(db: Db | Tx, shiftId: string): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, shiftId), eq(shiftAssignments.status, "assigned")));
-  return r?.n ?? 0;
-}
+/** Assignments plus agency bookings. */
+export const filledCount = (db: Db | Tx, shiftId: string): Promise<number> => filledCountOf(db, shiftId);
 
 export function formatShift(startsAt: Date, tz: string) {
   return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz }).format(startsAt);

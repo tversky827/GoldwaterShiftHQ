@@ -7,6 +7,7 @@
  *   4. callout escalation
  *   5. delivery of queued email / SMS / push notifications
  */
+import { filledSql } from "../scheduling/filled";
 import { and, eq, gt, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { facilities, marketplaceListings, organizations, schedules, shiftAssignments, shiftClaims, shifts } from "@/db/schema";
@@ -100,7 +101,7 @@ async function autoPublish(db: Db, now: Date, out: JobOut) {
       const horizon = new Date(now.getTime() + cfg.autoPublishHoursBefore * 3_600_000);
       // Unfilled shifts of PUBLISHED schedules that were never listed (a withdrawn or expired listing is respected).
       const candidates = await db
-        .select({ shift: shifts, filled: sql<number>`(select count(*)::int from ${shiftAssignments} sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')` })
+        .select({ shift: shifts, filled: filledSql() })
         .from(shifts)
         .innerJoin(schedules, eq(schedules.id, shifts.scheduleId))
         .where(and(eq(shifts.facilityId, f.id), eq(shifts.status, "active"), eq(schedules.status, "published"), gt(shifts.startsAt, now), lt(shifts.startsAt, horizon), sql`not exists (select 1 from ${marketplaceListings} ml where ml.shift_id = ${shifts.id})`))

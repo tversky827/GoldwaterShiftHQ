@@ -7,7 +7,9 @@
 import { compareShiftTemplates, shiftOrderKey } from "@/lib/shift-order";
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
+import { filledCountOf } from "./filled";
 import {
+  agencyBookings,
   approvalRequests,
   departments,
   employeeAvailability,
@@ -122,7 +124,7 @@ export async function ensureWeek(db: Db, actor: Actor, ctx: AuditContext, facili
           } else if (existingShift.requiredCount !== r.requiredCount + existingShift.extraApproved) {
             // Openings approved above the budget stay; everything else follows the budget.
             const target = r.requiredCount + existingShift.extraApproved;
-            const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, existingShift.id), eq(shiftAssignments.status, "assigned")));
+            const n = await filledCountOf(tx, existingShift.id);
             if (target >= n) {
               await tx.update(shifts).set({ requiredCount: target }).where(eq(shifts.id, existingShift.id));
               updated++;
@@ -163,9 +165,9 @@ export async function adjustRequired(db: Db, actor: Actor, ctx: AuditContext, sh
   if (!s) throw new NotFoundError("Shift");
   await facilityFor(db, actor, s.facilityId);
   assertCan(actor, "schedules.manage", { facilityId: s.facilityId, departmentId: s.departmentId ?? undefined });
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(shiftAssignments).where(and(eq(shiftAssignments.shiftId, shiftId), eq(shiftAssignments.status, "assigned")));
+  const n = await filledCountOf(db, shiftId);
   const next = s.requiredCount + delta;
-  if (next < n) throw new AppError("Remove an assigned employee first. Openings can't go below the number already assigned.");
+  if (next < n) throw new AppError("Remove an assigned employee or agency booking first. Openings can't go below the number already filled.");
   if (next < 0 || next > 99) throw new AppError("That's outside the allowed range.");
   const { budget, cap } = await shiftCap(db, s);
   let extraApproved = s.extraApproved;
@@ -390,6 +392,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
         .innerJoin(employees, eq(employees.id, shiftAssignments.employeeId))
         .where(and(inArray(shiftAssignments.shiftId, shiftRows.map((s) => s.id)), eq(shiftAssignments.status, "assigned")))
     : [];
+  const agencyRows = shiftRows.length ? await db.select({ shiftId: agencyBookings.shiftId, agency: agencyBookings.agency, workerName: agencyBookings.workerName }).from(agencyBookings).where(and(inArray(agencyBookings.shiftId, shiftRows.map((s) => s.id)), eq(agencyBookings.status, "booked"))) : [];
   const byDay = new Map<string, Map<string, MonthShift & { sort: number }>>();
   for (const s of shiftRows) {
     const t = templates.find((x) => x.id === s.shiftTemplateId);
@@ -399,6 +402,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
     const e = day.get(key) ?? { code: t?.code ?? "—", name: t?.name ?? "Shift", start: t?.startTime ?? "", required: 0, people: [], sort: t ? shiftOrderKey(t) : 1e12 };
     e.required += s.requiredCount;
     for (const a of assigns) if (a.shiftId === s.id) e.people.push(`${a.preferred ?? a.first} ${a.last.slice(0, 1)}.`);
+    for (const b of agencyRows) if (b.shiftId === s.id) e.people.push(b.workerName ? `${b.workerName} (agency)` : `Agency (${b.agency})`);
     day.set(key, e);
   }
   const cells = days.map((d) => ({
@@ -433,6 +437,8 @@ export interface Cell {
   shiftId: string;
   required: number;
   assigned: CellAssignment[];
+  /** Agency staff booked into this shift (each fills one opening). */
+  agency: { bookingId: string; label: string; agency: string }[];
   source: string;
   notes: string | null;
 }
@@ -484,6 +490,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
         .where(and(inArray(shiftAssignments.shiftId, shiftRows.map((s) => s.id)), eq(shiftAssignments.status, "assigned")))
     : [];
 
+  const agencyRows = shiftRows.length ? await db.select().from(agencyBookings).where(and(inArray(agencyBookings.shiftId, shiftRows.map((s) => s.id)), eq(agencyBookings.status, "booked"))) : [];
   type Row = { key: string; shiftTemplate: (typeof templates)[number] | undefined; position: (typeof posRows)[number]; unitName: string | null; cells: (Cell[] | null)[] };
   const rows = new Map<string, Row>();
   for (const s of shiftRows) {
@@ -500,6 +507,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
       required: s.requiredCount,
       source: s.source,
       notes: s.notes,
+      agency: agencyRows.filter((b) => b.shiftId === s.id).map((b) => ({ bookingId: b.id, label: b.workerName ?? "Agency", agency: b.agency })),
       assigned: assigns
         .filter((x) => x.a.shiftId === s.id)
         .map((x) => {
@@ -510,7 +518,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
   }
   const sorted = [...rows.values()].sort((a, b) => (a.shiftTemplate ? shiftOrderKey(a.shiftTemplate) : 1e12) - (b.shiftTemplate ? shiftOrderKey(b.shiftTemplate) : 1e12) || a.position.sortOrder - b.position.sortOrder || (a.unitName ?? "").localeCompare(b.unitName ?? ""));
   const required = shiftRows.reduce((n, s) => n + s.requiredCount, 0);
-  const filled = assigns.length;
+  const filled = assigns.length + agencyRows.length;
   return { facility: f, schedule, days, rows: sorted, templates, departments: depts, positions: posRows, scheduledPositions, totals: { required, filled, open: Math.max(0, required - filled) } };
 }
 
