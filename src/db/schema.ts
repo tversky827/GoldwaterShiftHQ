@@ -916,8 +916,11 @@ export const agencyBookings = pgTable(
     organizationId: uuid().notNull().references(() => organizations.id),
     facilityId: uuid().notNull().references(() => facilities.id),
     shiftId: uuid().notNull().references(() => shifts.id),
+    /** "agency" | "staff" (another Goldwater employee filling in by name, e.g. the DON on a nurse shift). */
+    kind: text().notNull().default("agency"),
+    /** The agency's name ("Goldwater staff" for kind "staff"). */
     agency: text().notNull(),
-    /** Optional: the agency often sends the name late, or masked. */
+    /** Optional for agency (often sent late, or masked); required for staff. */
     workerName: text(),
     note: text(),
     /** "booked" | "cancelled" */
@@ -928,7 +931,7 @@ export const agencyBookings = pgTable(
     cancelReason: text(),
     ...timestamps,
   },
-  (t) => [index("agency_bookings_shift_idx").on(t.shiftId), index("agency_bookings_fac_idx").on(t.facilityId, t.createdAt), check("agency_bookings_status_ck", sql`${t.status} in ('booked','cancelled')`)],
+  (t) => [index("agency_bookings_shift_idx").on(t.shiftId), index("agency_bookings_fac_idx").on(t.facilityId, t.createdAt), check("agency_bookings_status_ck", sql`${t.status} in ('booked','cancelled')`), check("agency_bookings_kind_ck", sql`${t.kind} in ('agency','staff')`)],
 );
 
 export const agencyShifts = pgTable(

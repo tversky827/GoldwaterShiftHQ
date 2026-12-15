@@ -1,0 +1,2 @@
+ALTER TABLE "agency_bookings" ADD COLUMN "kind" text DEFAULT 'agency' NOT NULL;--> statement-breakpoint
+ALTER TABLE "agency_bookings" ADD CONSTRAINT "agency_bookings_kind_ck" CHECK ("agency_bookings"."kind" in ('agency','staff'));

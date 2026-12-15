@@ -28,7 +28,7 @@ import {
 import { ViewSwitch } from "./view-switch";
 
 interface CellAssignment { assignmentId: string; employeeId: string; name: string; outcome: string; warnings: string[] }
-interface Cell { shiftId: string; required: number; assigned: CellAssignment[]; agency: { bookingId: string; label: string; agency: string }[]; source: string; notes: string | null }
+interface Cell { shiftId: string; required: number; assigned: CellAssignment[]; agency: { bookingId: string; label: string; agency: string; kind: "agency" | "staff" }[]; source: string; notes: string | null }
 interface Row { key: string; shiftCode: string; shiftName: string; start: string; end: string; positionId: string; positionCode: string; positionName: string; unitName: string | null; cells: (Cell[] | null)[] }
 interface RosterEntry {
   id: string; name: string; employmentType: string; status: string; isPool: boolean; isHome: boolean;
@@ -300,7 +300,7 @@ export function ScheduleBoard(props: {
                                     onClick={() => selectable && assign(c.shiftId, sel!.id)}
                                   >
                                     <div className="mb-1 flex items-center justify-between px-0.5">
-                                      <span className={cn("tabular rounded-md px-1.5 py-px text-[12px] font-semibold", open <= 0 ? "bg-positive-soft text-positive" : filledN === 0 ? "bg-critical-soft text-critical" : "bg-caution-soft text-caution")} title={`${filledN} of ${c.required} filled${c.agency.length ? ` (${c.agency.length} agency)` : ""}`}>
+                                      <span className={cn("tabular rounded-md px-1.5 py-px text-[12px] font-semibold", open <= 0 ? "bg-positive-soft text-positive" : filledN === 0 ? "bg-critical-soft text-critical" : "bg-caution-soft text-caution")} title={`${filledN} of ${c.required} filled${c.agency.some((b) => b.kind === "agency") ? ` (${c.agency.filter((b) => b.kind === "agency").length} agency)` : ""}`}>
                                         {filledN}/{c.required}
                                       </span>
                                       {props.permissions.manage && (
@@ -326,19 +326,33 @@ export function ScheduleBoard(props: {
                                           )}
                                         </div>
                                       ))}
-                                      {c.agency.map((b) => (
-                                        <div key={b.bookingId} className="group/chip flex items-center gap-1 rounded-lg border-l-[3px] border-[#FF6B5B] bg-[#fff1ee] px-1.5 py-0.5 text-[12px]" title={`Agency: ${b.agency}${b.label !== "Agency" ? ` · ${b.label}` : ""}`}>
-                                          <span className="min-w-0 flex-1">
-                                            <span className="block truncate">{b.label === "Agency" ? b.agency : b.label}</span>
-                                            <span className="block text-[9px] font-bold uppercase leading-3 tracking-wide text-[#e0523f]">Agency</span>
-                                          </span>
-                                          {props.permissions.manage && (
-                                            <button className="shrink-0 rounded text-faint opacity-0 hover:text-critical group-hover/chip:opacity-100" aria-label={`Remove agency booking ${b.label}`} onClick={(e) => (e.stopPropagation(), run(() => cancelAgencyAction(b.bookingId)))}>
-                                              <X className="size-3" />
-                                            </button>
-                                          )}
-                                        </div>
-                                      ))}
+                                      {c.agency.map((b) =>
+                                        b.kind === "staff" ? (
+                                          <div key={b.bookingId} className="group/chip flex items-center gap-1 rounded-lg border-l-[3px] border-accent bg-accent-soft px-1.5 py-0.5 text-[12px]" title={`Goldwater staff filling in: ${b.label}`}>
+                                            <span className="min-w-0 flex-1">
+                                              <span className="block truncate">{b.label}</span>
+                                              <span className="block text-[9px] font-bold uppercase leading-3 tracking-wide text-accent">Staff</span>
+                                            </span>
+                                            {props.permissions.manage && (
+                                              <button className="shrink-0 rounded text-faint opacity-0 hover:text-critical group-hover/chip:opacity-100" aria-label={`Remove ${b.label} from this shift`} onClick={(e) => (e.stopPropagation(), run(() => cancelAgencyAction(b.bookingId)))}>
+                                                <X className="size-3" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div key={b.bookingId} className="group/chip flex items-center gap-1 rounded-lg border-l-[3px] border-[#FF6B5B] bg-[#fff1ee] px-1.5 py-0.5 text-[12px]" title={`Agency: ${b.agency}${b.label !== "Agency" ? ` · ${b.label}` : ""}`}>
+                                            <span className="min-w-0 flex-1">
+                                              <span className="block truncate">{b.label === "Agency" ? b.agency : b.label}</span>
+                                              <span className="block text-[9px] font-bold uppercase leading-3 tracking-wide text-[#e0523f]">Agency</span>
+                                            </span>
+                                            {props.permissions.manage && (
+                                              <button className="shrink-0 rounded text-faint opacity-0 hover:text-critical group-hover/chip:opacity-100" aria-label={`Remove agency booking ${b.label}`} onClick={(e) => (e.stopPropagation(), run(() => cancelAgencyAction(b.bookingId)))}>
+                                                <X className="size-3" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        ),
+                                      )}
                                       {open > 0 &&
                                         Array.from({ length: open }).map((_, k) => (
                                           <div key={k} className={cn("group/open flex items-center justify-between gap-1 rounded-lg border border-dashed px-1.5 py-1 text-[12px]", selectable ? "border-accent/50 text-accent" : "border-line-strong text-faint")}>
@@ -346,11 +360,11 @@ export function ScheduleBoard(props: {
                                             {props.permissions.manage && !placing && (
                                               <button
                                                 className="flex items-center gap-0.5 rounded px-1 text-[11px] font-medium text-[#e0523f] opacity-0 hover:bg-[#fff1ee] focus:opacity-100 group-hover/open:opacity-100"
-                                                aria-label={`Book agency for ${slotLabel}`}
-                                                title="Fill this opening with agency staff"
+                                                aria-label={`Fill ${slotLabel} with agency or another staff member`}
+                                                title="Fill this opening with agency, or type in another Goldwater staff member"
                                                 onClick={(e) => (e.stopPropagation(), setAgencyFor({ shiftId: c.shiftId, label: slotLabel, open }))}
                                               >
-                                                <Building2 className="size-3" /> Agency
+                                                <Building2 className="size-3" /> Fill in
                                               </button>
                                             )}
                                           </div>
@@ -722,58 +736,92 @@ function OverBudgetDialog({ label, mode, message, pending, onClose, onSubmit }: 
 
 const AGENCY_KEY = "shq_last_agency";
 
-function AgencyDialog({ label, open, pending, onClose, onSubmit }: { label: string; open: number; pending: boolean; onClose: () => void; onSubmit: (v: { agency: string; workerName: string; note: string; count: number }) => void }) {
+function AgencyDialog({ label, open, pending, onClose, onSubmit }: { label: string; open: number; pending: boolean; onClose: () => void; onSubmit: (v: { kind: "agency" | "staff"; agency: string; workerName: string; note: string; count: number }) => void }) {
+  const [kind, setKind] = useState<"agency" | "staff">("agency");
   const [agency, setAgency] = useState(() => (typeof window !== "undefined" && window.localStorage.getItem(AGENCY_KEY)) || "Clipboard");
   const [count, setCount] = useState(1);
   const [workerName, setWorkerName] = useState("");
   const [note, setNote] = useState("");
+  const staff = kind === "staff";
+  const n = staff ? 1 : count;
   return (
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl bg-surface p-6 shadow-pop sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7">
-          <Dialog.Title className="text-[20px] font-semibold tracking-tight">Fill with agency</Dialog.Title>
-          <Dialog.Description className="mt-1 text-[14px] text-muted">{label}. The opening shows as covered by agency. Their actual hours still come from the agency's daily file.</Dialog.Description>
-          <div className="mt-5 grid grid-cols-[1fr_auto] gap-3">
-            <label className="block text-[13px] font-medium text-ink-2">
-              Agency
-              <Input value={agency} onChange={(e) => setAgency(e.target.value)} className="mt-1.5" maxLength={60} />
-            </label>
-            {open > 1 && (
-              <label className="block text-[13px] font-medium text-ink-2">
-                How many
-                <Select value={count} onChange={(e) => setCount(Number(e.target.value))} className="mt-1.5 w-auto">
-                  {Array.from({ length: open }, (_, k) => k + 1).map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            )}
+          <Dialog.Title className="text-[20px] font-semibold tracking-tight">Fill this opening</Dialog.Title>
+          <Dialog.Description className="mt-1 text-[14px] text-muted">
+            {label}.{" "}
+            {staff ? "For a Goldwater employee filling in outside their usual job (for example the DON on a nurse shift). Their hours come from their own clock punches." : "The opening shows as covered by agency. Their actual hours still come from the agency's daily file."}
+          </Dialog.Description>
+          <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-fill p-1" role="radiogroup" aria-label="Who is filling it">
+            {(
+              [
+                ["agency", "Agency"],
+                ["staff", "Goldwater staff"],
+              ] as const
+            ).map(([k, text]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kind === k}
+                onClick={() => setKind(k)}
+                className={cn("rounded-lg px-3 py-1.5 text-[14px] font-medium transition-colors", kind === k ? "bg-accent text-white shadow-sm" : "text-ink-2 hover:bg-surface")}
+              >
+                {text}
+              </button>
+            ))}
           </div>
-          {count === 1 && (
+          {staff ? (
             <label className="mt-4 block text-[13px] font-medium text-ink-2">
-              Name (optional)
-              <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Maria S." />
+              Name
+              <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Dana N. (DON)" autoFocus />
             </label>
+          ) : (
+            <>
+              <div className="mt-4 grid grid-cols-[1fr_auto] gap-3">
+                <label className="block text-[13px] font-medium text-ink-2">
+                  Agency
+                  <Input value={agency} onChange={(e) => setAgency(e.target.value)} className="mt-1.5" maxLength={60} />
+                </label>
+                {open > 1 && (
+                  <label className="block text-[13px] font-medium text-ink-2">
+                    How many
+                    <Select value={count} onChange={(e) => setCount(Number(e.target.value))} className="mt-1.5 w-auto">
+                      {Array.from({ length: open }, (_, k) => k + 1).map((x) => (
+                        <option key={x} value={x}>
+                          {x}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+              </div>
+              {count === 1 && (
+                <label className="mt-4 block text-[13px] font-medium text-ink-2">
+                  Name (optional)
+                  <Input value={workerName} onChange={(e) => setWorkerName(e.target.value)} className="mt-1.5" maxLength={80} placeholder="e.g. Maria S." />
+                </label>
+              )}
+            </>
           )}
           <label className="mt-4 block text-[13px] font-medium text-ink-2">
             Note (optional)
-            <Input value={note} onChange={(e) => setNote(e.target.value)} className="mt-1.5" maxLength={200} placeholder="e.g. Booked through the Clipboard app" />
+            <Input value={note} onChange={(e) => setNote(e.target.value)} className="mt-1.5" maxLength={200} placeholder={staff ? "e.g. Covering a call-off" : "e.g. Booked through the Clipboard app"} />
           </label>
           <div className="mt-6 flex justify-end gap-2">
             <Button variant="quiet" onClick={onClose}>
               Cancel
             </Button>
             <Button
-              disabled={pending || !agency.trim()}
+              disabled={pending || (staff ? !workerName.trim() : !agency.trim())}
               onClick={() => {
-                window.localStorage.setItem(AGENCY_KEY, agency.trim());
-                onSubmit({ agency: agency.trim(), workerName: count === 1 ? workerName : "", note, count });
+                if (!staff) window.localStorage.setItem(AGENCY_KEY, agency.trim());
+                onSubmit({ kind, agency: staff ? "" : agency.trim(), workerName: n === 1 ? workerName : "", note, count: n });
               }}
             >
-              {count > 1 ? `Book ${count} agency` : "Book agency"}
+              {staff ? "Add to shift" : n > 1 ? `Book ${n} agency` : "Book agency"}
             </Button>
           </div>
         </Dialog.Content>

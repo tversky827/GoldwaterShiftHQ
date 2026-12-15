@@ -38,6 +38,7 @@ import { AppError, NotFoundError } from "../errors";
 import { paidHours } from "../facilities";
 import { assertCan, can, type Actor } from "../rbac/access";
 import { assignEmployee } from "./assignments";
+import { agencyLabel } from "./agency-bookings";
 import { weeklyHours, workweekFor } from "./hours";
 
 export const WEEK_START_DAY = 0; // Sunday; schedule weeks match the default overtime workweek
@@ -392,7 +393,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
         .innerJoin(employees, eq(employees.id, shiftAssignments.employeeId))
         .where(and(inArray(shiftAssignments.shiftId, shiftRows.map((s) => s.id)), eq(shiftAssignments.status, "assigned")))
     : [];
-  const agencyRows = shiftRows.length ? await db.select({ shiftId: agencyBookings.shiftId, agency: agencyBookings.agency, workerName: agencyBookings.workerName }).from(agencyBookings).where(and(inArray(agencyBookings.shiftId, shiftRows.map((s) => s.id)), eq(agencyBookings.status, "booked"))) : [];
+  const agencyRows = shiftRows.length ? await db.select({ shiftId: agencyBookings.shiftId, kind: agencyBookings.kind, agency: agencyBookings.agency, workerName: agencyBookings.workerName }).from(agencyBookings).where(and(inArray(agencyBookings.shiftId, shiftRows.map((s) => s.id)), eq(agencyBookings.status, "booked"))) : [];
   const byDay = new Map<string, Map<string, MonthShift & { sort: number }>>();
   for (const s of shiftRows) {
     const t = templates.find((x) => x.id === s.shiftTemplateId);
@@ -402,7 +403,7 @@ export async function monthView(db: Db, actor: Actor, facilityId: string, month:
     const e = day.get(key) ?? { code: t?.code ?? "—", name: t?.name ?? "Shift", start: t?.startTime ?? "", required: 0, people: [], sort: t ? shiftOrderKey(t) : 1e12 };
     e.required += s.requiredCount;
     for (const a of assigns) if (a.shiftId === s.id) e.people.push(`${a.preferred ?? a.first} ${a.last.slice(0, 1)}.`);
-    for (const b of agencyRows) if (b.shiftId === s.id) e.people.push(b.workerName ? `${b.workerName} (agency)` : `Agency (${b.agency})`);
+    for (const b of agencyRows) if (b.shiftId === s.id) e.people.push(agencyLabel(b));
     day.set(key, e);
   }
   const cells = days.map((d) => ({
@@ -438,7 +439,7 @@ export interface Cell {
   required: number;
   assigned: CellAssignment[];
   /** Agency staff booked into this shift (each fills one opening). */
-  agency: { bookingId: string; label: string; agency: string }[];
+  agency: { bookingId: string; label: string; agency: string; kind: "agency" | "staff" }[];
   source: string;
   notes: string | null;
 }
@@ -507,7 +508,7 @@ export async function weekView(db: Db, actor: Actor, facilityId: string, weekSta
       required: s.requiredCount,
       source: s.source,
       notes: s.notes,
-      agency: agencyRows.filter((b) => b.shiftId === s.id).map((b) => ({ bookingId: b.id, label: b.workerName ?? "Agency", agency: b.agency })),
+      agency: agencyRows.filter((b) => b.shiftId === s.id).map((b) => ({ bookingId: b.id, label: b.workerName ?? "Agency", agency: b.agency, kind: b.kind === "staff" ? ("staff" as const) : ("agency" as const) })),
       assigned: assigns
         .filter((x) => x.a.shiftId === s.id)
         .map((x) => {
