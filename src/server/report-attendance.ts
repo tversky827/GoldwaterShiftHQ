@@ -188,7 +188,7 @@ export async function attendanceReport(db: Db, actor: Actor, filter: ReportFilte
     const { agencyShiftsFor } = await import("./agency");
     const agency = new Map<string, { h: number; c: number }>();
     if (!filter.departments?.length && !filter.employeeId)
-      for (const s of await agencyShiftsFor(db, actor.organizationId, facs.map((f) => f.id), period.from, period.to)) {
+      for (const s of await agencyShiftsFor(db, actor.organizationId, facs.map((f) => f.id), period.from, period.to, { charges: true })) {
         if (!m.date(s.workDate) || (m.active && !(s.positionId && m.jobId(s.positionId)))) continue;
         const x = agency.get(s.facilityId) ?? { h: 0, c: 0 };
         x.h += s.hours;

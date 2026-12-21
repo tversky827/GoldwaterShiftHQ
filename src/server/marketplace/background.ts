@@ -29,6 +29,7 @@ export function kickBackgroundJobs() {
     g.__gshqJobsRunning = true;
     try {
       await (await import("../integration-schedule")).readCensusIfDue(await getDb(), now);
+      await (await import("../agency-feed")).readAgencyFeedIfDue(await getDb(), now);
       const r = await runMarketplaceJobs(await getDb());
       if (r.opened || r.expired || r.autoPublished || r.callouts.escalated || r.delivered.sent || r.delivered.failed) log.info("jobs.background", r);
     } catch (e) {

@@ -24,6 +24,8 @@ export function startReportTimer() {
       // Bulk app invitations go out a few at a time (own guard; never blocks the rest).
       void import("./bulk-invites").then((m) => m.runInviteQueue(db)).catch((e) => log.error("bulk_invite.run_failed", { message: (e as Error)?.message }));
       await sched.readCensusIfDue(db);
+      // Clipboard's SFTP feed (own guard and 30-minute pace).
+      void import("./agency-feed").then((m) => m.readAgencyFeedIfDue(db)).catch((e) => log.error("agency_feed.run_failed", { message: (e as Error)?.message }));
       const r = await runReportSubscriptions(db);
       if (r.due) log.info("report_subscriptions.run", r);
     } catch (e) {

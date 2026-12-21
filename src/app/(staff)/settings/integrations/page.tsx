@@ -13,9 +13,10 @@ import { requireStaff } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { integrationOverview, listMappings, reconciliation, type DisplayStatus } from "@/server/integrations";
 import { can, hasOrgWide } from "@/server/rbac/access";
-import { CheckAgencyButton, CheckCensusButton, ConnectionButtons, UploadAgencyDialog, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton, SendTestTextButton } from "./integration-controls";
+import { CheckAgencyButton, CheckAgencyFeedButton, CheckCensusButton, ConnectionButtons, UploadAgencyDialog, ImportStructureButton, MapValueForm, PasteCensusDialog, SendTestEmailButton, SendTestTextButton } from "./integration-controls";
 import { censusMailConfig, censusMailConfigured, latestCensus } from "@/server/census";
 import { agencyMailConfig, agencyMailConfigured, agencyStatus } from "@/server/agency";
+import { feedConfig, feedConfigured, feedStatus } from "@/server/agency-feed";
 
 export const metadata = { title: "Integrations" };
 export const dynamic = "force-dynamic";
@@ -425,6 +426,11 @@ async function CensusCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof
 
 async function AgencyCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof getDb>>; actor: Awaited<ReturnType<typeof requireStaff>>; manage: boolean }) {
   const st = await agencyStatus(db, actor.organizationId);
+  const feedOn = feedConfigured();
+  const fc = feedConfig();
+  const fs = await feedStatus(db, actor.organizationId);
+  const ct = (d: Date) => d.toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const why: Record<string, string> = { no_schedule: "no schedule for that week yet", no_match: "no matching shift", full: "shift already full" };
   const auto = agencyMailConfigured();
   const c = agencyMailConfig();
   const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -432,7 +438,7 @@ async function AgencyCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof
     <Card className="lg:col-span-2">
       <CardHeader
         title="Agency staff (Clipboard)"
-        description="Agency shifts from Clipboard's daily Verified Shifts file. They show in the reports marked Agency, next to your own staff."
+        description="Agency shifts from Clipboard. Bookings show on the schedule; worked shifts show in the reports marked Agency, next to your own staff."
         action={
           <Badge tone={st ? "positive" : "neutral"} className="text-[13px]">
             {st ? `Latest: ${st.date}` : "Nothing imported yet"}
@@ -445,10 +451,50 @@ async function AgencyCard({ db, actor, manage }: { db: Awaited<ReturnType<typeof
             {st.date}: {st.shifts} shifts, {Math.round(st.hours).toLocaleString()} h{can(actor, "pay.view") ? `, ${money(st.charge)} charged` : ""} at {st.buildings} buildings.
           </p>
         )}
+        <div className="space-y-2 rounded-xl border border-line bg-fill/40 p-3 text-[14px] text-ink-2">
+          <p>
+            <b className="text-ink">Clipboard file server</b>{" "}
+            {feedOn ? (
+              <>
+                (<b>{fc.host}</b>): Shift HQ picks up Clipboard&rsquo;s newest file about every 30 minutes (they add one every 6 hours). Booked shifts go straight onto the schedule as Agency; cancellations and no-shows come off; worked hours and charges go to the reports.
+              </>
+            ) : (
+              <>isn&rsquo;t set up on this server yet.</>
+            )}
+          </p>
+          {fs.last && (
+            <p>
+              Last check {ct(fs.last.startedAt)}: <span className={fs.last.status === "failed" ? "font-medium text-critical" : ""}>{fs.last.message}</span>
+              {fs.lastOk && fs.lastOk.id !== fs.last.id && fs.lastOk.fileName ? <> Last file read: {fs.lastOk.fileName} ({ct(fs.lastOk.startedAt)}).</> : null}
+            </p>
+          )}
+          {fs.upcomingPlaced > 0 && <p>{fs.upcomingPlaced} upcoming Clipboard shifts are on the schedule.</p>}
+          {fs.waiting.length > 0 && (
+            <div>
+              <p className="font-medium text-ink">
+                Booked by Clipboard but not on the schedule yet ({fs.waiting.length}
+                {fs.waiting.length === 50 ? "+" : ""}). Shift HQ tries again on every pickup:
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {fs.waiting.slice(0, 12).map((w, i) => (
+                  <li key={i}>
+                    {w.building.replace(/^goldwater care\s+/i, "")} · {w.role} · {w.start ? ct(w.start) : ""}
+                    {w.workerName ? ` · ${w.workerName}` : ""} — {why[w.placement ?? ""] ?? w.placement}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {manage && feedOn && (
+            <div>
+              <CheckAgencyFeedButton />
+            </div>
+          )}
+        </div>
         <p className="text-[14px] text-ink-2">
           {auto ? (
             <>
-              Automatic: Shift HQ checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour for the file (sent by Hex or Clipboard). Ask Clipboard to send the daily report there.
+              Daily email: Shift HQ also checks the <b>{c.folder}</b> folder of {c.mailbox} about once an hour for the Verified Shifts file (sent by Hex). Days the file server covers use the file server&rsquo;s numbers.
             </>
           ) : (
             <>Automatic pickup uses the same mailbox as the census, which isn&rsquo;t set up yet. Until then, upload the file below.</>

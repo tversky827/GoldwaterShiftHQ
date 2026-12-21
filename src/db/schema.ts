@@ -957,9 +957,79 @@ export const agencyShifts = pgTable(
     hourlyRate: numeric({ precision: 8, scale: 2 }),
     charge: numeric({ precision: 10, scale: 2 }),
     sourceRef: text(),
+    /** The agency's own shift id (Clipboard's SFTP feed); null for rows from the Hex email or an upload. */
+    externalId: text(),
     ...timestamps,
   },
-  (t) => [index("agency_shifts_fac_date_idx").on(t.facilityId, t.workDate), index("agency_shifts_org_date_idx").on(t.organizationId, t.workDate), check("agency_shifts_hours_ck", sql`${t.hours} >= 0`)],
+  (t) => [
+    index("agency_shifts_fac_date_idx").on(t.facilityId, t.workDate),
+    index("agency_shifts_org_date_idx").on(t.organizationId, t.workDate),
+    uniqueIndex("agency_shifts_external_uq").on(t.organizationId, t.externalId),
+    check("agency_shifts_hours_ck", sql`${t.hours} >= 0`),
+  ],
+);
+
+/**
+ * Clipboard's SFTP feed (2026-12-21): every 6 hours a CSV with each shift's latest state
+ * (BOOKED / WORKED / CANCELLED / NO_SHOW, plus WEEKLY_OVERTIME charge rows). One row per
+ * Clipboard shift id, updated in place; bookings are placed on the schedule (agency_bookings)
+ * and worked shifts saved as agency_shifts.
+ */
+export const agencyFeedShifts = pgTable(
+  "agency_feed_shifts",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    agency: text().notNull(),
+    externalId: text().notNull(),
+    /** SHIFT | WEEKLY_OVERTIME */
+    rowType: text().notNull(),
+    /** BOOKED | WORKED | CANCELLED | NO_SHOW (blank for overtime) */
+    status: text().notNull(),
+    building: text().notNull(),
+    facilityId: uuid().references(() => facilities.id),
+    role: text(),
+    positionId: uuid().references(() => positions.id),
+    scheduledStart: ts(),
+    scheduledEnd: ts(),
+    workerKey: text(),
+    workerName: text(),
+    cancelledBy: text(),
+    cancelledAt: ts(),
+    clockIn: ts(),
+    clockOut: ts(),
+    breakMinutes: integer(),
+    paidHours: numeric({ precision: 6, scale: 2 }),
+    billRate: numeric({ precision: 8, scale: 2 }),
+    totalCharge: numeric({ precision: 10, scale: 2 }),
+    sourceUpdatedAt: ts(),
+    /** The schedule booking made for it (kept after a cancel, for history). */
+    bookingId: uuid().references(() => agencyBookings.id),
+    /** placed | no_schedule | no_match | full | no_building | no_role | removed | n/a */
+    placement: text(),
+    fileName: text(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("agency_feed_shifts_ext_uq").on(t.organizationId, t.agency, t.externalId), index("agency_feed_shifts_fac_idx").on(t.facilityId, t.scheduledStart)],
+);
+
+/** One pickup attempt of the Clipboard feed (for the Integrations card and diagnosis). */
+export const agencyFeedRuns = pgTable(
+  "agency_feed_runs",
+  {
+    id: id(),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    agency: text().notNull(),
+    fileName: text(),
+    /** ok | failed | skipped */
+    status: text().notNull(),
+    message: text(),
+    rows: integer().notNull().default(0),
+    details: jsonb(),
+    startedAt: ts().notNull().defaultNow(),
+    finishedAt: ts(),
+  },
+  (t) => [index("agency_feed_runs_org_idx").on(t.organizationId, t.startedAt)],
 );
 
 /**

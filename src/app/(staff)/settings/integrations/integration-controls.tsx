@@ -2,7 +2,7 @@
 
 import { ActionButton, ActionForm } from "@/components/ui/action-form";
 import { SelectField, TextField } from "@/components/ui/fields";
-import { sendTestEmailAction, sendTestTextAction, checkAgencyAction, uploadAgencyAction, checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
+import { sendTestEmailAction, sendTestTextAction, checkAgencyAction, checkAgencyFeedAction, uploadAgencyAction, checkCensusAction, importAodStructureAction, pasteCensusAction, saveMappingAction, syncNowAction, testConnectionAction } from "../actions";
 import { FormDialog } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 
@@ -39,9 +39,13 @@ export function CheckAgencyButton() {
   return <ActionButton action={checkAgencyAction} label="Check mailbox now" pendingLabel="Checking…" variant="outline" />;
 }
 
+export function CheckAgencyFeedButton() {
+  return <ActionButton action={checkAgencyFeedAction} label="Check file server now" pendingLabel="Checking…" variant="outline" />;
+}
+
 export function UploadAgencyDialog() {
   return (
-    <FormDialog title="Upload the agency file" description="Choose the CSV attached to Clipboard’s daily “Verified Shifts” email (from Hex), or a shift export downloaded from Clipboard’s website (any date range). A newer file for the same building and day replaces that day." action={uploadAgencyAction} submitLabel="Import" trigger={<Button variant="outline" size="sm">Upload file</Button>}>
+    <FormDialog title="Upload the agency file" description="Choose a Clipboard file: the CSV from their file server (clipboard_goldwater_…csv), the CSV attached to the daily “Verified Shifts” email (from Hex), or a shift export downloaded from Clipboard’s website." action={uploadAgencyAction} submitLabel="Import" trigger={<Button variant="outline" size="sm">Upload file</Button>}>
       <input type="file" name="file" accept=".csv,text/csv" required className="block w-full text-[14px] file:mr-3 file:rounded-full file:border-0 file:bg-fill file:px-4 file:py-2 file:text-[14px] file:font-medium" />
     </FormDialog>
   );

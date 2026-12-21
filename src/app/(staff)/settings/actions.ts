@@ -156,12 +156,33 @@ export async function checkAgencyAction(_: FormState): Promise<FormState> {
   return res;
 }
 
+export async function checkAgencyFeedAction(_: FormState): Promise<FormState> {
+  const res = await runAction(async ({ db, actor }) => {
+    const { pullFeed } = await import("@/server/agency-feed");
+    const { hasOrgWide } = await import("@/server/rbac/access");
+    if (!hasOrgWide(actor, "integrations.manage")) return { ok: false, error: "Only corporate administrators can do this." };
+    const r = await pullFeed(db, actor.organizationId, { force: true });
+    return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message };
+  });
+  revalidatePath("/settings/integrations");
+  revalidatePath("/schedule");
+  revalidatePath("/reports");
+  return res;
+}
+
 export async function uploadAgencyAction(_: FormState, fd: FormData): Promise<FormState> {
   const res = await runAction(async ({ db, actor, audit }) => {
     const { importAgencyFile } = await import("@/server/agency");
     const file = fd.get("file");
     if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose the Verified Shifts CSV file first." };
-    const r = await importAgencyFile(db, actor, audit, await file.text(), file.name);
+    const text = await file.text();
+    const feed = await import("@/server/agency-feed");
+    if (feed.isFeedCsv(text)) {
+      const f = await feed.importFeedFile(db, actor, text, file.name);
+      revalidatePath("/schedule");
+      return { ok: true, message: f.message };
+    }
+    const r = await importAgencyFile(db, actor, audit, text, file.name);
     return { ok: true, message: r.message };
   });
   revalidatePath("/settings/integrations");

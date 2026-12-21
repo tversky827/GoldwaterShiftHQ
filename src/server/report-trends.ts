@@ -220,7 +220,7 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
   // Agency shifts (Clipboard): their hours, and dollars = what the agency charged. One "Agency" series per building.
   const { agencyShiftsFor } = await import("./agency");
   const noAgency = !!(f.departments?.length || f.employeeId);
-  for (const a of ids.length && !noAgency ? await agencyShiftsFor(db, actor.organizationId, ids, from, to) : []) {
+  for (const a of ids.length && !noAgency ? await agencyShiftsFor(db, actor.organizationId, ids, from, to, { charges: true }) : []) {
     if (!m.date(a.workDate) || (m.active && !(a.positionId && m.jobId(a.positionId)))) continue;
     const pi = periodOf(a.facilityId, a.workDate);
     const F = fac.get(a.facilityId);

@@ -22,7 +22,7 @@
  * so a corrected or completed file wins.
  */
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Db } from "@/db";
 import { agencyShifts, facilities, organizations, positions } from "@/db/schema";
 import { zonedToUtc } from "@/lib/tz";
@@ -187,9 +187,8 @@ const strip = ({ inT: _i, outT: _o, pieces: _p, ...r }: AgencyRow & { inT: strin
 const norm = (s: string) => s.toLowerCase().replace(/\bof\b/g, "").replace(/[^a-z0-9]+/g, "");
 const ROLE_SYNONYMS: Record<string, string> = { LVN: "lpn", "LPN/LVN": "lpn", CNA: "cna", RN: "rn", CMA: "cma", NA: "cna" };
 
-/** Saves a parsed file: replaces the rows for every (building, day) it contains. */
-export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditContext, parsed: { rows: AgencyRow[]; problems: string[] }, sourceRef: string | null) {
-  if (!parsed.rows.length) throw new AppError("No agency shifts were found in the file.");
+/** Matches agency building names ("Goldwater Care Bloomington") and role codes (CNA, LVN, RN) to Shift HQ. */
+export async function agencyMatchers(db: Db, organizationId: string) {
   const facs = await db.select({ id: facilities.id, name: facilities.name, code: facilities.code, timezone: facilities.timezone }).from(facilities).where(eq(facilities.organizationId, organizationId));
   const orgName = (await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId)))[0]?.name ?? "";
   const byName = new Map<string, (typeof facs)[number]>();
@@ -204,7 +203,7 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
   };
   const pos = await db.select({ id: positions.id, code: positions.code, name: positions.name }).from(positions).where(eq(positions.organizationId, organizationId));
   const posFor = (role: string) => {
-    const want = [role.toLowerCase(), ROLE_SYNONYMS[role]].filter(Boolean) as string[];
+    const want = [role.toLowerCase(), ROLE_SYNONYMS[role.toUpperCase()]].filter(Boolean) as string[];
     for (const w of want) {
       const p = pos.find((x) => x.code.toLowerCase() === w) ?? pos.find((x) => x.name.toLowerCase() === w);
       if (p) return p.id;
@@ -212,6 +211,18 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
     return null;
   };
   const ignore = new Set(getAodConfig().ignoreFacilities.map(norm));
+  const ignored = (w: string) => [...ignore].some((x) => norm(w).endsWith(x));
+  return { facFor, posFor, ignored, ignore };
+}
+
+/** Same worker key for every Clipboard file (the worker id itself is never stored). */
+export const agencyWorkerKey = (agency: string, workerId: string) => createHash("sha256").update(`${agency}|${workerId}`).digest("hex").slice(0, 16);
+
+/** Saves a parsed file: replaces the rows for every (building, day) it contains. */
+export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditContext, parsed: { rows: AgencyRow[]; problems: string[] }, sourceRef: string | null) {
+  if (!parsed.rows.length) throw new AppError("No agency shifts were found in the file.");
+  const { facFor, posFor, ignore } = await agencyMatchers(db, organizationId);
+
   const unknown = new Set<string>();
   const skipped = new Set<string>();
   const unmappedRoles = new Set<string>();
@@ -244,7 +255,7 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
       hours: r.hours.toFixed(2),
       role: r.role,
       positionId,
-      workerKey: createHash("sha256").update(`${AGENCY_NAME}|${r.workerKey}`).digest("hex").slice(0, 16),
+      workerKey: agencyWorkerKey(AGENCY_NAME, r.workerKey),
       workerName: r.workerName,
       hourlyRate: r.rate === null ? null : r.rate.toFixed(2),
       charge: r.charge === null ? null : r.charge.toFixed(2),
@@ -261,11 +272,22 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
     }
     for (const v of values) if (!v.workerName) v.workerName = known.get(v.workerKey) ?? null;
   }
+  // Building-days already covered by Clipboard's SFTP feed keep the feed's rows (they're per shift
+  // and corrected in place); this file only fills days the feed doesn't have.
+  if (values.length) {
+    const wd = values.map((v) => v.workDate as string).sort();
+    const fed = await db
+      .selectDistinct({ f: agencyShifts.facilityId, d: agencyShifts.workDate })
+      .from(agencyShifts)
+      .where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), isNotNull(agencyShifts.externalId), gte(agencyShifts.workDate, wd[0]), lte(agencyShifts.workDate, wd[wd.length - 1])));
+    const fedDays = new Set(fed.map((r) => `${r.f}|${r.d}`));
+    if (fedDays.size) for (let i = values.length - 1; i >= 0; i--) if (fedDays.has(`${values[i].facilityId}|${values[i].workDate}`)) values.splice(i, 1);
+  }
   const days = [...new Set(values.map((v) => `${v.facilityId}|${v.workDate}`))];
   await db.transaction(async (tx) => {
     for (const d of days) {
       const [fid, date] = d.split("|");
-      await tx.delete(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.facilityId, fid), eq(agencyShifts.workDate, date)));
+      await tx.delete(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.facilityId, fid), eq(agencyShifts.workDate, date), isNull(agencyShifts.externalId)));
     }
     for (let i = 0; i < values.length; i += 500) await tx.insert(agencyShifts).values(values.slice(i, i + 500));
     await audit(tx, ctx, { action: "agency.imported", entityType: "agency_shifts", after: { agency: AGENCY_NAME, shifts: values.length, buildingDays: days.length, dates: [...new Set(values.map((v) => v.workDate))].sort(), unknown: [...unknown], roles: [...unmappedRoles] } });
@@ -378,13 +400,17 @@ export interface AgencyShift {
   charge: number | null;
 }
 
-/** Worked agency shifts for buildings and dates (for reports). */
-export async function agencyShiftsFor(db: Db, organizationId: string, facilityIds: string[], from: string, to: string): Promise<AgencyShift[]> {
+/**
+ * Worked agency shifts for buildings and dates (for reports). `charges: true` also returns the
+ * agency's weekly overtime charges (status "overtime": dollars only, 0 hours, dated the pay
+ * week's Sunday) for the dollar reports (Trends, Labor cost).
+ */
+export async function agencyShiftsFor(db: Db, organizationId: string, facilityIds: string[], from: string, to: string, opts: { charges?: boolean } = {}): Promise<AgencyShift[]> {
   if (!facilityIds.length) return [];
   const rows = await db
     .select()
     .from(agencyShifts)
-    .where(and(eq(agencyShifts.organizationId, organizationId), inArray(agencyShifts.facilityId, facilityIds), eq(agencyShifts.status, "worked"), gte(agencyShifts.workDate, from), lte(agencyShifts.workDate, to)));
+    .where(and(eq(agencyShifts.organizationId, organizationId), inArray(agencyShifts.facilityId, facilityIds), inArray(agencyShifts.status, opts.charges ? ["worked", "overtime"] : ["worked"]), gte(agencyShifts.workDate, from), lte(agencyShifts.workDate, to)));
   return rows.map((r) => ({
     id: r.id,
     facilityId: r.facilityId,
@@ -406,8 +432,8 @@ export const agencyLabel = (s: { workerName: string | null; role: string; worker
 
 /** Latest import summary for the Integrations card. */
 export async function agencyStatus(db: Db, organizationId: string) {
-  const [latest] = await db.select({ date: agencyShifts.workDate, at: agencyShifts.createdAt }).from(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME))).orderBy(desc(agencyShifts.workDate)).limit(1);
+  const [latest] = await db.select({ date: agencyShifts.workDate, at: agencyShifts.createdAt }).from(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.status, "worked"))).orderBy(desc(agencyShifts.workDate)).limit(1);
   if (!latest) return null;
-  const day = await db.select({ hours: agencyShifts.hours, charge: agencyShifts.charge, facilityId: agencyShifts.facilityId }).from(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.workDate, latest.date)));
+  const day = await db.select({ hours: agencyShifts.hours, charge: agencyShifts.charge, facilityId: agencyShifts.facilityId }).from(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.status, "worked"), eq(agencyShifts.workDate, latest.date)));
   return { date: latest.date, importedAt: latest.at, shifts: day.length, hours: day.reduce((a, r) => a + Number(r.hours), 0), charge: day.reduce((a, r) => a + Number(r.charge ?? 0), 0), buildings: new Set(day.map((r) => r.facilityId)).size };
 }

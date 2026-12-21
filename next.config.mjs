@@ -35,7 +35,7 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["@electric-sql/pglite", "pg"],
+  serverExternalPackages: ["@electric-sql/pglite", "pg", "ssh2", "ssh2-sftp-client"],
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
