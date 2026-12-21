@@ -474,11 +474,15 @@ export async function pullFeed(db: Db, organizationId: string, opts: { client?: 
         return !expected || expected === seenKey;
       },
     });
-    const files = (await client.list(c.dir)).filter((f) => f.type === "-" && /\.csv$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name) || b.modifyTime - a.modifyTime);
+    const listing = await client.list(c.dir);
+    const files = listing.filter((f) => f.type === "-" && /\.csv$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name) || b.modifyTime - a.modifyTime);
     const newest = files[0];
     if (!newest) {
-      await record("ok", "Signed in; no files on the server yet.", { details: { files: 0 } });
-      return { ok: true as const, message: "Signed in to Clipboard's file server; no files there yet." };
+      // Say what IS there (a subfolder, a file with another ending), so a misplaced file is easy to spot.
+      const other = listing.slice(0, 10).map((f) => `${f.name}${f.type === "d" ? "/" : ""}`);
+      const msg = other.length ? `Signed in to Clipboard's file server; no CSV file there yet (it has: ${other.join(", ")}).` : "Signed in to Clipboard's file server; the folder is empty (no files yet).";
+      await record("ok", msg, { details: { files: 0, other } });
+      return { ok: true as const, message: msg };
     }
     if (!opts.force && lastOk?.fileName === newest.name) return { ok: true as const, message: `Already up to date (${newest.name}).`, skipped: true };
     if (newest.size > 20_000_000) throw new Error(`${newest.name} is too large (${newest.size} bytes).`);
