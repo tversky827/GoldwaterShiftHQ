@@ -243,9 +243,9 @@ async function describeFull(tx: Tx, f: FeedRecord): Promise<string> {
       startsAt: shifts.startsAt,
       endsAt: shifts.endsAt,
       required: shifts.requiredCount,
-      staff: sql<number>`(select count(*) from shift_assignments sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')::int`,
-      clip: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = ${shifts.id} and ab.status = 'booked' and ab.kind = 'agency' and lower(ab.agency) like 'clipboard%')::int`,
-      other: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = ${shifts.id} and ab.status = 'booked' and not (ab.kind = 'agency' and lower(ab.agency) like 'clipboard%'))::int`,
+      staff: sql<number>`(select count(*) from shift_assignments sa where sa.shift_id = "shifts"."id" and sa.status = 'assigned')::int`,
+      clip: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = "shifts"."id" and ab.status = 'booked' and ab.kind = 'agency' and lower(ab.agency) like 'clipboard%')::int`,
+      other: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = "shifts"."id" and ab.status = 'booked' and not (ab.kind = 'agency' and lower(ab.agency) like 'clipboard%'))::int`,
     })
     .from(shifts)
     .where(and(eq(shifts.facilityId, f.facilityId!), eq(shifts.status, "active"), inArray(shifts.positionId, allowed), sql`${shifts.startsAt} < ${end}`, sql`${shifts.endsAt} > ${start}`));

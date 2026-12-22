@@ -7,7 +7,7 @@ import { agencyShiftsFor, saveAgencyRows } from "@/server/agency";
 import { applyFeed, feedStatus, isFeedCsv, parseFeedCsv, pullFeed, retryWaiting, type SftpLike } from "@/server/agency-feed";
 import { unfilledShifts } from "@/server/marketplace/listings";
 import { bookAgency, cancelAgencyBooking } from "@/server/scheduling/agency-bookings";
-import { filledCountOf } from "@/server/scheduling/filled";
+import { filledCountOf, filledSql } from "@/server/scheduling/filled";
 import { ensureWeek } from "@/server/scheduling/schedules";
 import { actorFor, ctxFor, demoDb, facilityByCode } from "./helpers";
 
@@ -82,6 +82,14 @@ describe("Clipboard SFTP feed", () => {
     await applyFeed(db, orgId, parseFeedCsv(csv({ ...base, id: "b1", worker: "w-jane", first: "Jane", last: "Doe", upd: "2026-12-22T00:00:00Z" })), "f3.csv");
     expect(await filledCountOf(db, shift.id)).toBe(filled0);
     expect((await db.select().from(agencyFeedShifts).where(eq(agencyFeedShifts.externalId, "b1")))[0].placement).toBe("removed");
+  });
+
+  it("the filled count is right in a query of the shifts table alone (not always 0)", async () => {
+    const { sched, shift } = await futureShift(6);
+    await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: "Sam Fill" });
+    const [row] = await db.select({ filled: filledSql() }).from(shifts).where(eq(shifts.id, shift.id));
+    expect(row.filled).toBe(await filledCountOf(db, shift.id));
+    expect(row.filled).toBeGreaterThan(0);
   });
 
   it("waits when there's no schedule yet and places the booking once there is", async () => {
