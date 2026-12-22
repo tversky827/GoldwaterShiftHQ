@@ -21,6 +21,7 @@
  * once Clipboard adds them. A newer file for the same building and day replaces that day's rows,
  * so a corrected or completed file wins.
  */
+import { addDaysStr } from "@/lib/tz";
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Db } from "@/db";
@@ -216,6 +217,13 @@ export async function agencyMatchers(db: Db, organizationId: string) {
 }
 
 /** Same worker key for every Clipboard file (the worker id itself is never stored). */
+/** True when a feed row (k = worker key, f = building) is the same worked shift as Hex row v. */
+function coveredBy(v: { workerKey: string; facilityId: string; workDate: string; clockIn?: Date | null; clockOut?: Date | null }, x: { k: string; f: string; d: string; i: Date | null; o: Date | null }) {
+  if (x.k !== v.workerKey || x.f !== v.facilityId) return false;
+  if (v.clockIn && v.clockOut && x.i && x.o) return x.i.getTime() < v.clockOut.getTime() && x.o.getTime() > v.clockIn.getTime();
+  return x.d === v.workDate;
+}
+
 export const agencyWorkerKey = (agency: string, workerId: string) => createHash("sha256").update(`${agency}|${workerId}`).digest("hex").slice(0, 16);
 
 /** Saves a parsed file: replaces the rows for every (building, day) it contains. */
@@ -272,18 +280,18 @@ export async function saveAgencyRows(db: Db, organizationId: string, ctx: AuditC
     }
     for (const v of values) if (!v.workerName) v.workerName = known.get(v.workerKey) ?? null;
   }
-  // Building-days already covered by Clipboard's SFTP feed keep the feed's rows (they're per shift
-  // and corrected in place); this file only fills days the feed doesn't have.
+  // Shifts Clipboard's SFTP feed already has as WORKED (same worker, same building, overlapping
+  // times) keep the feed's row; this file adds everything else. Matching per person, not per day:
+  // a feed file made while night shifts were still running must not wipe out that day's hours.
+  const days = [...new Set(values.map((v) => `${v.facilityId}|${v.workDate}`))];
   if (values.length) {
     const wd = values.map((v) => v.workDate as string).sort();
     const fed = await db
-      .selectDistinct({ f: agencyShifts.facilityId, d: agencyShifts.workDate })
+      .select({ k: agencyShifts.workerKey, f: agencyShifts.facilityId, d: agencyShifts.workDate, i: agencyShifts.clockIn, o: agencyShifts.clockOut })
       .from(agencyShifts)
-      .where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), isNotNull(agencyShifts.externalId), gte(agencyShifts.workDate, wd[0]), lte(agencyShifts.workDate, wd[wd.length - 1])));
-    const fedDays = new Set(fed.map((r) => `${r.f}|${r.d}`));
-    if (fedDays.size) for (let i = values.length - 1; i >= 0; i--) if (fedDays.has(`${values[i].facilityId}|${values[i].workDate}`)) values.splice(i, 1);
+      .where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.status, "worked"), isNotNull(agencyShifts.externalId), gte(agencyShifts.workDate, addDaysStr(wd[0], -1)), lte(agencyShifts.workDate, addDaysStr(wd[wd.length - 1], 1))));
+    for (let i = values.length - 1; i >= 0; i--) if (fed.some((x) => coveredBy(values[i], x))) values.splice(i, 1);
   }
-  const days = [...new Set(values.map((v) => `${v.facilityId}|${v.workDate}`))];
   await db.transaction(async (tx) => {
     for (const d of days) {
       const [fid, date] = d.split("|");

@@ -133,11 +133,11 @@ describe("Clipboard SFTP feed", () => {
     expect(r.waiting).toBe(0);
   });
 
-  it("worked shifts and overtime charges go to the reports; the feed wins over the Hex email for the days it covers", async () => {
+  it("worked shifts and overtime charges go to the reports; the feed replaces the Hex email row of the same worked shift, and keeps Hex rows the feed doesn't have yet", async () => {
     const mgr = await facilityByCode(db, "MGR");
     const ctx = { organizationId: orgId, actorUserId: null };
     // Hex email first (no shift ids) for Dec 12.
-    await saveAgencyRows(db, orgId, ctx, { rows: [{ workplace: mgr.name, workDate: "2026-12-12", clockIn: "2026-12-12 07:00", clockOut: "2026-12-12 15:00", lunchOut: null, lunchIn: null, hours: 8, rate: 27, charge: 216, workerKey: "hex1", workerName: null, role: "CNA" }], problems: [] }, "mailbox:x");
+    await saveAgencyRows(db, orgId, ctx, { rows: [{ workplace: mgr.name, workDate: "2026-12-12", clockIn: "2026-12-12 07:00", clockOut: "2026-12-12 15:00", lunchOut: null, lunchIn: null, hours: 8, rate: 27, charge: 216, workerKey: "w1", workerName: null, role: "CNA" }], problems: [] }, "mailbox:x");
     expect((await agencyShiftsFor(db, orgId, [mgr.id], "2026-12-12", "2026-12-12")).length).toBe(1);
 
     // Feed: the same day (evening shift 7p-7a New York = 00:00Z next day), plus a weekly overtime charge.
@@ -149,7 +149,7 @@ describe("Clipboard SFTP feed", () => {
     const r = await applyFeed(db, orgId, parseFeedCsv(text), "f.csv");
     expect(r).toMatchObject({ worked: 2, overtime: 1 });
     const worked = await agencyShiftsFor(db, orgId, [mgr.id], "2026-12-12", "2026-12-13");
-    // The Hex row for Dec 12 is replaced; the night shift is dated by its local start (Dec 12, 7 PM in New York).
+    // The Hex row for Bo Kim's shift (same worker, overlapping times) is replaced; the night shift is dated by its local start (Dec 12, 7 PM in New York).
     expect(worked.map((w) => [w.workDate, w.hours, w.charge, w.workerName]).sort()).toEqual([
       ["2026-12-12", 11.5, 319.82, "Al Ng"],
       ["2026-12-12", 7.92, 220.25, "Bo Kim"],
@@ -160,10 +160,23 @@ describe("Clipboard SFTP feed", () => {
     expect(withCharges.find((w) => w.hours === 0)).toMatchObject({ workDate: "2026-12-06", charge: 95.39 });
 
     // A later Hex email for Dec 12 doesn't overwrite the feed's rows; a correction in the feed updates in place.
-    await saveAgencyRows(db, orgId, ctx, { rows: [{ workplace: mgr.name, workDate: "2026-12-12", clockIn: "2026-12-12 07:00", clockOut: "2026-12-12 15:00", lunchOut: null, lunchIn: null, hours: 8, rate: 27, charge: 216, workerKey: "hex1", workerName: null, role: "CNA" }], problems: [] }, "mailbox:y");
+    // Its night worker isn't in the feed as worked yet (file made mid-shift): that Hex row stays.
+    await saveAgencyRows(
+      db,
+      orgId,
+      ctx,
+      {
+        rows: [
+          { workplace: mgr.name, workDate: "2026-12-12", clockIn: "2026-12-12 07:00", clockOut: "2026-12-12 15:00", lunchOut: null, lunchIn: null, hours: 8, rate: 27, charge: 216, workerKey: "w1", workerName: null, role: "CNA" },
+          { workplace: mgr.name, workDate: "2026-12-12", clockIn: "2026-12-12 18:00", clockOut: "2026-12-13 06:00", lunchOut: null, lunchIn: null, hours: 12, rate: 27, charge: 324, workerKey: "hex-night", workerName: null, role: "CNA" },
+        ],
+        problems: [],
+      },
+      "mailbox:y",
+    );
     await applyFeed(db, orgId, parseFeedCsv(csv({ id: "w9", start: "2026-12-12T12:00:00Z", end: "2026-12-12T20:00:00Z", role: "CNA", first: "Bo", last: "Kim", status: "WORKED", cin: "2026-12-12T12:00:00Z", cout: "2026-12-12T20:00:00Z", paid: "8", rate: "27.81", charge: "222.48", upd: "2026-12-23T00:00:00Z" })), "g.csv");
     const after = await db.select().from(agencyShifts).where(and(eq(agencyShifts.facilityId, mgr.id), eq(agencyShifts.workDate, "2026-12-12")));
-    expect(after.map((a) => Number(a.hours)).sort()).toEqual([11.5, 8]);
+    expect(after.map((a) => Number(a.hours)).sort((a, b) => a - b)).toEqual([8, 11.5, 12]);
   });
 
   it("SFTP pickup: newest file only, skips a file already read, stops if the server's identity changes", async () => {

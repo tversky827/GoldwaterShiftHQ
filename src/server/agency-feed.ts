@@ -425,11 +425,19 @@ export async function applyFeed(db: Db, organizationId: string, parsed: { rows: 
       log.error("agency_feed.row_failed", { shiftId: r.shiftId, message: (e as Error)?.message });
     }
   }
-  // For building-days the feed covers, the Hex email's rows (no shift id) would double count: drop them.
-  for (const d of fedDays) {
-    const [fid, date] = d.split("|");
-    await db.delete(agencyShifts).where(and(eq(agencyShifts.organizationId, organizationId), eq(agencyShifts.agency, AGENCY_NAME), eq(agencyShifts.facilityId, fid), eq(agencyShifts.workDate, date), isNull(agencyShifts.externalId)));
-  }
+  // A Hex email row for the same worked shift (same worker + building, overlapping times; same day
+  // when times are missing) would double count: drop it. Everything else from Hex stays.
+  if (fedDays.size)
+    await db.execute(sql`
+      delete from agency_shifts h
+      where h.organization_id = ${organizationId} and h.agency = ${AGENCY_NAME} and h.external_id is null
+        and exists (
+          select 1 from agency_shifts f
+          where f.organization_id = h.organization_id and f.agency = h.agency and f.external_id is not null and f.status = 'worked'
+            and f.worker_key = h.worker_key and f.facility_id = h.facility_id
+            and case when f.clock_in is not null and f.clock_out is not null and h.clock_in is not null and h.clock_out is not null
+                     then f.clock_in < h.clock_out and f.clock_out > h.clock_in
+                     else f.work_date = h.work_date end)`);
   await audit(db, SYSTEM(organizationId), { action: "agency.feed_applied", entityType: "agency_feed", after: { file: fileName, rows: parsed.rows.length, ...s, unknownBuildings: [...unknownBuildings], unknownRoles: [...unknownRoles], problems: parsed.problems.length } });
   const parts = [`${parsed.rows.length} rows read: ${s.placed} booked shifts on the schedule${s.waiting ? `, ${s.waiting} waiting for a matching opening` : ""}, ${s.worked} worked shifts, ${s.overtime} overtime charges${s.removed ? `, ${s.removed} cancellations taken off the schedule` : ""}.`];
   const WHY: Record<string, string> = { no_schedule: "no schedule created yet for that day", no_match: "no shift at matching times/job", full: "shift already full" };
