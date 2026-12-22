@@ -34,7 +34,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db";
 import { agencyBookings, agencyFeedRuns, agencyFeedShifts, agencyShifts, facilities, organizations, shifts } from "@/db/schema";
-import { localDate } from "@/lib/tz";
+import { localDate, localTime } from "@/lib/tz";
 import { AGENCY_NAME, agencyMatchers, agencyWorkerKey } from "./agency";
 import { audit, type AuditContext } from "./audit";
 import { AppError } from "./errors";
@@ -226,6 +226,34 @@ async function placeBooking(tx: Tx, organizationId: string, f: FeedRecord): Prom
     }
   }
   return { placement: "full" };
+}
+
+/** Plain-English reason a booking is waiting on full shifts (for the logs): which shift, and who fills it. */
+async function describeFull(tx: Tx, f: FeedRecord): Promise<string> {
+  const [fac] = await tx.select({ tz: facilities.timezone }).from(facilities).where(eq(facilities.id, f.facilityId!));
+  const tz = fac?.tz ?? "America/Chicago";
+  const t = (d: Date) => localTime(d, tz).slice(0, 5);
+  const allowed = await expandPositions(tx, [f.positionId!]);
+  const start = f.scheduledStart!;
+  const end = f.scheduledEnd!;
+  const cands = await tx
+    .select({
+      id: shifts.id,
+      startsAt: shifts.startsAt,
+      endsAt: shifts.endsAt,
+      required: shifts.requiredCount,
+      staff: sql<number>`(select count(*) from shift_assignments sa where sa.shift_id = ${shifts.id} and sa.status = 'assigned')::int`,
+      clip: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = ${shifts.id} and ab.status = 'booked' and ab.kind = 'agency' and lower(ab.agency) like 'clipboard%')::int`,
+      other: sql<number>`(select count(*) from agency_bookings ab where ab.shift_id = ${shifts.id} and ab.status = 'booked' and not (ab.kind = 'agency' and lower(ab.agency) like 'clipboard%'))::int`,
+    })
+    .from(shifts)
+    .where(and(eq(shifts.facilityId, f.facilityId!), eq(shifts.status, "active"), inArray(shifts.positionId, allowed), sql`${shifts.startsAt} < ${end}`, sql`${shifts.endsAt} > ${start}`));
+  const shiftsTxt = cands
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+    .map((c) => `${t(c.startsAt)}-${t(c.endsAt)} budget ${c.required}: ${c.staff} staff + ${c.clip} Clipboard + ${c.other} other`)
+    .join("; ");
+  const b = f.building.replace(/^goldwater care\s+/i, "");
+  return `${b} ${f.role} ${localDate(start, tz)} ${t(start)}-${t(end)} (${f.workerName ?? "no name"}) -> ${shiftsTxt}`;
 }
 
 async function cancelFeedBooking(tx: Tx, organizationId: string, bookingId: string, reason: string) {
@@ -423,11 +451,13 @@ export async function retryWaiting(db: Db, organizationId: string, now = new Dat
     .where(and(eq(agencyFeedShifts.organizationId, organizationId), eq(agencyFeedShifts.status, "BOOKED"), inArray(agencyFeedShifts.placement, [...RETRY]), gte(agencyFeedShifts.scheduledEnd, now)));
   let placed = 0;
   const by = new Map<string, Map<string, number>>();
+  const full: string[] = [];
   for (const f of rows) {
     try {
       const p = await db.transaction(async (tx) => {
         const p = await placeBooking(tx, organizationId, f);
         await tx.update(agencyFeedShifts).set({ placement: p.placement, bookingId: p.bookingId ?? f.bookingId, updatedAt: now }).where(eq(agencyFeedShifts.id, f.id));
+        if (p.placement === "full" && full.length < 60) full.push(await describeFull(tx, f));
         return p;
       });
       if (p.placement === "placed") placed++;
@@ -445,7 +475,7 @@ export async function retryWaiting(db: Db, organizationId: string, now = new Dat
   const waiting = rows.length - placed;
   const parts = [`${placed} waiting Clipboard bookings put on the schedule; ${waiting} still waiting.`];
   for (const [why, m] of by) parts.push(`${WHY[why] ?? why}: ${[...m.values()].reduce((a, b) => a + b, 0)} (${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(", ")}).`);
-  return { placed, waiting, message: parts.join(" ") };
+  return { placed, waiting, message: parts.join(" "), full: full.sort() };
 }
 
 async function upsertAgencyShift(tx: Tx, v: typeof agencyShifts.$inferInsert & { externalId: string }) {
@@ -541,6 +571,7 @@ export async function pullFeed(db: Db, organizationId: string, opts: { client?: 
       if (r.placed || !g.__gshqFeedRetryLogged) {
         g.__gshqFeedRetryLogged = true;
         log.info("agency_feed.retry", { placed: r.placed, waiting: r.waiting, message: r.message });
+        for (const line of r.full) log.info("agency_feed.full", { message: line });
       }
       return { ok: true as const, message: `Already up to date (${newest.name}). ${r.message}`, skipped: true };
     }
