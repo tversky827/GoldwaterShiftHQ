@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { EmptyState } from "@/components/ui/primitives";
 import { getDb } from "@/db";
 import { addDaysStr } from "@/lib/tz";
+import { overbookedAgency } from "@/server/agency-overbooked";
 import { requirePermission } from "@/server/context";
 import { listFacilities } from "@/server/facilities";
 import { can } from "@/server/rbac/access";
@@ -80,6 +81,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   ]);
   const manage = can(actor, "schedules.manage", { facilityId: facility.id });
   const extras = await extraShiftRequests(db, actor, facility.id, view.schedule?.id);
+  const overbooked = (await overbookedAgency(db, actor, { facilityIds: [facility.id] })).filter((o) => view.days.includes(o.workDate));
 
   return (
     <ScheduleBoard
@@ -111,6 +113,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       roster={roster}
       approvals={approvals.map((a) => ({ id: a.request.id, employee: `${a.employeeFirst} ${a.employeeLast}`, startsAt: a.startsAt.toISOString(), position: a.positionCode, requestedBy: a.requestedBy ?? "", reasons: ((a.request.payload as { evaluation?: { outcome: string; message: string }[] } | null)?.evaluation ?? []).filter((e) => e.outcome !== "warning").map((e) => e.message) }))}
       extraRequests={extras}
+      overbooked={overbooked}
       permissions={{ manage, publish: can(actor, "schedules.publish", { facilityId: facility.id }), approve: can(actor, "assignments.approve", { facilityId: facility.id }), addExtra: can(actor, "shifts.add_extra", { facilityId: facility.id }) }}
       rulesConfirmed={rules.confirmed}
       monthHref={`/schedule?${new URLSearchParams({ view: "month", facilityId: facility.id, month: addDaysStr(week, 3).slice(0, 7), ...(pos ? { pos } : {}) })}`}

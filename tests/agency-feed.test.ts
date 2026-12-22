@@ -9,6 +9,7 @@ import { unfilledShifts } from "@/server/marketplace/listings";
 import { bookAgency, cancelAgencyBooking } from "@/server/scheduling/agency-bookings";
 import { filledCountOf, filledSql } from "@/server/scheduling/filled";
 import { ensureWeek } from "@/server/scheduling/schedules";
+import { overbookedAgency } from "@/server/agency-overbooked";
 import { actorFor, ctxFor, demoDb, facilityByCode } from "./helpers";
 
 const HEAD = "row_type,shift_id,building,scheduled_date,scheduled_start,scheduled_end,role,worker_id,worker_first_name,worker_last_name,status,cancelled_by,cancelled_at,clock_in,clock_out,break_minutes,paid_hours,bill_rate,total_charge,updated_at";
@@ -90,6 +91,23 @@ describe("Clipboard SFTP feed", () => {
     const [row] = await db.select({ filled: filledSql() }).from(shifts).where(eq(shifts.id, shift.id));
     expect(row.filled).toBe(await filledCountOf(db, shift.id));
     expect(row.filled).toBeGreaterThan(0);
+  });
+
+  it("an agency booking for a shift already at budget is flagged as over budget on that shift", async () => {
+    const { sched, shift, role } = await futureShift(7);
+    const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+    // Fill every opening first (as if our own staff / other agency already cover the budget).
+    while ((await filledCountOf(db, shift.id)) < shift.requiredCount) await bookAgency(db, sched, ctxFor(sched), { shiftId: shift.id, workerName: `Filler ${await filledCountOf(db, shift.id)}` });
+    const r = await applyFeed(db, orgId, parseFeedCsv(csv({ id: "over1", start: iso(shift.startsAt), end: iso(shift.endsAt), role, worker: "w-over", first: "Olive", last: "Over", status: "BOOKED" })), "over.csv");
+    expect(r.waiting).toBe(1);
+    const items = await overbookedAgency(db, sched);
+    const mine = items.find((i) => i.workerName === "Olive Over");
+    expect(mine).toMatchObject({ shiftId: shift.id, required: shift.requiredCount, filled: shift.requiredCount, workDate: shift.workDate });
+    // A spot frees up: the retry puts her on the schedule and the alert clears.
+    const [one] = await db.select().from(agencyBookings).where(and(eq(agencyBookings.shiftId, shift.id), eq(agencyBookings.status, "booked")));
+    await cancelAgencyBooking(db, sched, ctxFor(sched), one.id);
+    expect((await retryWaiting(db, orgId)).placed).toBeGreaterThanOrEqual(1);
+    expect((await overbookedAgency(db, sched)).some((i) => i.workerName === "Olive Over")).toBe(false);
   });
 
   it("waits when there's no schedule yet and places the booking once there is", async () => {

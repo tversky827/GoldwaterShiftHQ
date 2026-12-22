@@ -1,6 +1,8 @@
 "use client";
 
 import { FacilityPicker } from "@/components/facility-picker";
+import { OverbookedPanel } from "@/components/overbooked-alert";
+import type { OverbookedItem } from "@/server/agency-overbooked";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, CalendarRange, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Building2, Minus, Moon, Plus, Repeat, Search, Send, ShieldAlert, Sun, Sunset, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -71,6 +73,7 @@ export function ScheduleBoard(props: {
   roster: RosterEntry[];
   approvals: Approval[];
   extraRequests: ExtraRequest[];
+  overbooked: OverbookedItem[];
   permissions: { manage: boolean; publish: boolean; approve: boolean; addExtra: boolean };
   rulesConfirmed: boolean;
   monthHref: string;
@@ -205,6 +208,8 @@ export function ScheduleBoard(props: {
         </div>
       )}
 
+      <OverbookedPanel items={props.overbooked} compact />
+
       {props.extraRequests.length > 0 && <ExtraRequests requests={props.extraRequests} canDecide={props.permissions.addExtra} onDecide={(id, ok, reason) => run(() => decideExtraShiftAction(id, ok, reason))} pending={pending} />}
 
       {props.approvals.length > 0 && <Approvals approvals={props.approvals} canApprove={props.permissions.approve} timezone={props.facility.timezone} onDecide={(id, ok, reason) => run(() => decideApprovalAction(id, ok, reason))} pending={pending} />}
@@ -272,6 +277,7 @@ export function ScheduleBoard(props: {
                                 const open = c.required - filledN;
                                 const slotLabel = `${r.positionCode} · ${r.shiftName} · ${dayLabel(props.days[i]).dow} ${dayLabel(props.days[i]).num}`;
                                 const isOver = dragOver === c.shiftId;
+                                const overbookedN = props.overbooked.filter((o) => o.shiftId === c.shiftId).length;
                                 const placing = sel ?? (dragging ? rosterById.get(dragging) ?? null : null);
                                 const qualified = !placing || placing.canFill.includes(r.positionId);
                                 const selectable = !!sel && open > 0 && qualified && props.permissions.manage;
@@ -290,12 +296,12 @@ export function ScheduleBoard(props: {
                                       const id = e.dataTransfer.getData("text/employee-id");
                                       if (id) assign(c.shiftId, id);
                                     }}
-                                    className={cn("group/cell rounded-xl border p-1.5 transition-all", isOver ? "border-accent bg-accent-soft" : open > 0 ? "border-line bg-surface" : "border-transparent bg-fill/70", selectable && "cursor-pointer hover:border-accent", placing && !qualified && "opacity-35")}
+                                    className={cn("group/cell rounded-xl border p-1.5 transition-all", overbookedN > 0 ? "border-2 border-critical bg-critical-soft/60" : isOver ? "border-accent bg-accent-soft" : open > 0 ? "border-line bg-surface" : "border-transparent bg-fill/70", selectable && "cursor-pointer hover:border-accent", placing && !qualified && "opacity-35")}
                                     onClick={() => selectable && assign(c.shiftId, sel!.id)}
                                   >
                                     <div className="mb-1 flex items-center justify-between px-0.5">
-                                      <span className={cn("tabular rounded-md px-1.5 py-px text-[12px] font-semibold", open <= 0 ? "bg-positive-soft text-positive" : filledN === 0 ? "bg-critical-soft text-critical" : "bg-caution-soft text-caution")} title={`${filledN} of ${c.required} filled${c.agency.some((b) => b.kind === "agency") ? ` (${c.agency.filter((b) => b.kind === "agency").length} agency)` : ""}`}>
-                                        {filledN}/{c.required}
+                                      <span className={cn("tabular rounded-md px-1.5 py-px text-[12px] font-semibold", overbookedN > 0 ? "bg-critical text-white" : open <= 0 ? "bg-positive-soft text-positive" : filledN === 0 ? "bg-critical-soft text-critical" : "bg-caution-soft text-caution")} title={`${filledN} of ${c.required} filled${c.agency.some((b) => b.kind === "agency") ? ` (${c.agency.filter((b) => b.kind === "agency").length} agency)` : ""}`}>
+                                        {filledN + overbookedN}/{c.required}
                                       </span>
                                       {props.permissions.manage && (
                                         <span className="flex opacity-0 transition-opacity group-hover/cell:opacity-100">
@@ -347,6 +353,17 @@ export function ScheduleBoard(props: {
                                           </div>
                                         ),
                                       )}
+                                      {props.overbooked
+                                        .filter((o) => o.shiftId === c.shiftId)
+                                        .map((o) => (
+                                          <div key={o.id} className="flex items-center gap-1 rounded-lg border-2 border-critical bg-critical-soft px-1.5 py-0.5 text-[12px] text-critical" title={`Clipboard booked ${o.workerName ?? "someone"} (${o.bookedTimes}) but this shift is already at budget. Cancel this booking in Clipboard.`}>
+                                            <AlertTriangle className="size-3 shrink-0" />
+                                            <span className="min-w-0 flex-1">
+                                              <span className="block truncate font-semibold">{o.workerName ?? "Agency"}</span>
+                                              <span className="block text-[9px] font-extrabold uppercase leading-3 tracking-wide">Over budget · cancel</span>
+                                            </span>
+                                          </div>
+                                        ))}
                                       {open > 0 &&
                                         Array.from({ length: open }).map((_, k) => (
                                           <div key={k} className={cn("group/open flex items-center justify-between gap-1 rounded-lg border border-dashed px-1.5 py-1 text-[12px]", selectable ? "border-accent/50 text-accent" : "border-line-strong text-faint")}>

@@ -2,7 +2,9 @@ import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, PageHeader, Stat } from "@/components/ui/primitives";
+import { OverbookedPanel } from "@/components/overbooked-alert";
 import { getDb } from "@/db";
+import { overbookedAgency } from "@/server/agency-overbooked";
 import { timezoneShort } from "@/lib/format";
 import { requirePermission } from "@/server/context";
 import { facilityOverview } from "@/server/overview";
@@ -18,6 +20,7 @@ export default async function OverviewPage() {
   const actor = await requirePermission("facilities.view");
   const db = await getDb();
   const [{ facilities, totals }, week] = await Promise.all([facilityOverview(db, actor), can(actor, "reports.view") ? weekAtAGlance(db, actor) : Promise.resolve(null)]);
+  const overbooked = can(actor, "schedules.view") ? await overbookedAgency(db, actor) : [];
   const corporate = hasOrgWide(actor, "facilities.view");
   const anyTimekeeping = facilities.some((f) => f.hasTimekeeping);
   const onLeave = facilities.reduce((s, f) => s + f.onLeave, 0);
@@ -37,6 +40,8 @@ export default async function OverviewPage() {
           ) : undefined
         }
       />
+
+      <OverbookedPanel items={overbooked} id="over-budget" />
 
       {totals && (
         <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">

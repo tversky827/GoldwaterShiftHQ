@@ -3,8 +3,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandLogo, DemoBanner } from "@/components/brand";
 import { NavLink } from "@/components/nav-link";
+import { OverbookedBar } from "@/components/overbooked-alert";
 import { Avatar } from "@/components/ui/primitives";
+import { getDb } from "@/db";
+import { overbookedAgency } from "@/server/agency-overbooked";
 import { requireStaff } from "@/server/context";
+import { log } from "@/server/log";
 import { kickBackgroundJobs } from "@/server/marketplace/background";
 import { hasMarketplaceAccess } from "@/server/marketplace/listings";
 import { canSeePool } from "@/server/pool";
@@ -33,6 +37,15 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   const actor = await requireStaff();
   kickBackgroundJobs();
   const nav = navFor(actor);
+  // Agency booked over budget = people who will show up unseen: a red bar on every page.
+  let overbooked = 0;
+  if (can(actor, "schedules.view")) {
+    try {
+      overbooked = (await overbookedAgency(await getDb(), actor)).length;
+    } catch (e) {
+      log.error("overbooked.count_failed", { message: (e as Error)?.message });
+    }
+  }
   return (
     <div className="min-h-dvh">
       {actor.isDemo && <DemoBanner />}
@@ -100,7 +113,10 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         </header>
 
         <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
-          <div className="mx-auto max-w-[1480px]">{children}</div>
+          <div className="mx-auto max-w-[1480px]">
+            <OverbookedBar count={overbooked} />
+            {children}
+          </div>
         </main>
       </div>
     </div>
