@@ -31,15 +31,24 @@ export function NotificationSettingsForm({ v }: { v: NotificationSettingsValues 
         description={v.channelsAvailable.sms ? "Shifts needing coverage, waitlist openings, approvals and swaps." : "Text messages aren't switched on for your organization yet, but you can sign up now."}
       />
       {sms && (
-        <div className="space-y-3 rounded-2xl bg-fill p-4">
+        <div className="rounded-2xl bg-fill p-4">
           <Field label="Mobile number" htmlFor="mobilePhone">
             <Input id="mobilePhone" name="mobilePhone" type="tel" inputMode="tel" autoComplete="tel" required defaultValue={pretty(v.mobilePhone)} placeholder="(555) 555-0123" />
           </Field>
-          <p className="text-[12px] leading-relaxed text-muted">
-            By turning this on, you agree to receive text messages about your shifts from {v.organizationName}. Message frequency varies. Message and data rates may apply. Reply STOP to any message to opt out, or turn this off here anytime.
-          </p>
         </div>
       )}
+      {/* Shown before the box is ticked, so people know what they agree to (carrier opt-in rules). The box is never ticked for anyone who hasn't opted in. */}
+      <p className="text-[12px] leading-relaxed text-muted">
+        Text messages are optional and off unless you tick the box above. By ticking it, you agree to receive text messages about your shifts from {v.organizationName}. Message frequency varies. Message and data rates may apply. Reply STOP to any message to opt out, or HELP for help, or untick the box here anytime. See the{" "}
+        <a href="/sms-terms" target="_blank" className="underline">
+          text message terms
+        </a>{" "}
+        and{" "}
+        <a href="/privacy" target="_blank" className="underline">
+          privacy policy
+        </a>
+        .
+      </p>
       {!sms && <input type="hidden" name="mobilePhone" value={v.mobilePhone ?? ""} />}
     </ActionForm>
   );
