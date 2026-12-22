@@ -220,7 +220,9 @@ async function placeBooking(tx: Tx, organizationId: string, f: FeedRecord): Prom
       await refreshShiftMarket(tx, SYSTEM(organizationId), s.id);
       return { placement: "placed", bookingId: id, shiftId: s.id };
     } catch (e) {
-      if (!/SHIFT_FULL|SHIFT_NOT_ACTIVE/.test(String((e as Error)?.message ?? e))) throw e;
+      // The database's reason is on the wrapped error ("Failed query: ..." -> cause: SHIFT_FULL).
+      const err = e as Error & { cause?: { message?: string } };
+      if (!/SHIFT_FULL|SHIFT_NOT_ACTIVE/.test(`${err?.message ?? e} ${err?.cause?.message ?? ""}`)) throw e;
     }
   }
   return { placement: "full" };
