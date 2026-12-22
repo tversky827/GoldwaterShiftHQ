@@ -223,6 +223,7 @@ async function placeBooking(tx: Tx, organizationId: string, f: FeedRecord): Prom
       // The database's reason is on the wrapped error ("Failed query: ..." -> cause: SHIFT_FULL).
       const err = e as Error & { cause?: { message?: string } };
       if (!/SHIFT_FULL|SHIFT_NOT_ACTIVE/.test(`${err?.message ?? e} ${err?.cause?.message ?? ""}`)) throw e;
+      log.warn("agency_feed.insert_refused", { clipboardShiftId: f.externalId, shiftId: s.id, filled: Number(s.filled), required: s.required, reason: (err?.cause?.message ?? err?.message ?? String(e)).slice(0, 300) });
     }
   }
   return { placement: "full" };
