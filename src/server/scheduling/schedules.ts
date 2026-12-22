@@ -57,6 +57,56 @@ export function normalizeWeek(date: string | undefined, timeZone: string): strin
 export async function ensureWeek(db: Db, actor: Actor, ctx: AuditContext, facilityId: string, weekStart: string) {
   const f = await facilityFor(db, actor, facilityId);
   assertCan(actor, "schedules.manage", { facilityId });
+  return generateWeek(db, ctx, f, weekStart, actor.userId);
+}
+
+/**
+ * Schedules always exist (owner, 2026-12-22): nobody has to "create" a week. Every active building
+ * with a staffing budget has its weeks made ahead of time (this week through the end of next
+ * month, at least 8 weeks) by the background timer, and any current or future week someone opens
+ * is made on the spot. Only MISSING weeks are made here; "Sync with budget" still updates
+ * existing weeks after a budget change.
+ */
+export const AHEAD_MIN_WEEKS = 8;
+export function weeksAhead(timeZone: string, now = new Date()): string[] {
+  const first = weekStartOf(localDate(now, timeZone), WEEK_START_DAY);
+  const today = localDate(now, timeZone);
+  const [y, m] = today.split("-").map(Number);
+  const endOfNextMonth = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+  const out: string[] = [];
+  for (let w = first; out.length < AHEAD_MIN_WEEKS || w <= endOfNextMonth; w = addDaysStr(w, 7)) out.push(w);
+  return out;
+}
+
+/** Makes any of these weeks that don't exist yet (system action; buildings without a budget are skipped). */
+export async function ensureWeeksExist(db: Db, facilityId: string, weekStarts: string[], now = new Date()) {
+  const [f] = await db.select().from(facilities).where(eq(facilities.id, facilityId));
+  if (!f || !f.isActive) return 0;
+  const thisWeek = weekStartOf(localDate(now, f.timezone), WEEK_START_DAY);
+  const wanted = [...new Set(weekStarts)].filter((w) => isDateStr(w) && dayOfWeek(w) === WEEK_START_DAY && w >= thisWeek);
+  if (!wanted.length) return 0;
+  const [budget] = await db.select({ id: staffingBudgetTemplates.id }).from(staffingBudgetTemplates).where(and(eq(staffingBudgetTemplates.facilityId, facilityId), eq(staffingBudgetTemplates.isActive, true))).limit(1);
+  if (!budget) return 0;
+  const have = new Set((await db.select({ w: schedules.periodStart }).from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), inArray(schedules.periodStart, wanted)))).map((r) => r.w));
+  let made = 0;
+  for (const w of wanted.filter((w) => !have.has(w))) {
+    await generateWeek(db, { organizationId: f.organizationId, actorUserId: null, actorType: "system" }, f, w, null);
+    made++;
+  }
+  return made;
+}
+
+/** Background: keeps every budgeted building's schedule made ahead (see weeksAhead). */
+export async function keepSchedulesAhead(db: Db, now = new Date()) {
+  const facs = await db.select({ id: facilities.id, tz: facilities.timezone }).from(facilities).where(eq(facilities.isActive, true));
+  let made = 0;
+  for (const f of facs) made += await ensureWeeksExist(db, f.id, weeksAhead(f.tz, now), now);
+  return made;
+}
+
+async function generateWeek(db: Db, ctx: AuditContext, f: typeof facilities.$inferSelect, weekStart: string, userId: string | null) {
+  const facilityId = f.id;
+  const actor = { userId };
   if (!isDateStr(weekStart) || dayOfWeek(weekStart) !== WEEK_START_DAY) throw new AppError("Weeks start on Sunday.");
   const weekEnd = addDaysStr(weekStart, 6);
   const [existing] = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), eq(schedules.periodStart, weekStart)));
@@ -356,7 +406,7 @@ export async function publishMonth(db: Db, actor: Actor, ctx: AuditContext, faci
   await facilityFor(db, actor, facilityId);
   assertCan(actor, "schedules.publish", { facilityId });
   const list = await db.select().from(schedules).where(and(eq(schedules.facilityId, facilityId), isNull(schedules.departmentId), inArray(schedules.periodStart, monthWeeks(month))));
-  if (!list.length) throw new AppError("There's no schedule for this month yet. Create the month first.");
+  if (!list.length) throw new AppError("There's no schedule for this month.");
   const label = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
   const r = await publishSchedules(db, actor, ctx, list, `Your shifts for ${label} have been published.`, `Your ${label} schedule is ready`);
   return { ...r, weeks: list.length, missing: monthWeeks(month).length - list.length };

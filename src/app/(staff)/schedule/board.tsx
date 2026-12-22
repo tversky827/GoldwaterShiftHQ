@@ -212,18 +212,12 @@ export function ScheduleBoard(props: {
       {!props.schedule ? (
         <div className="rounded-3xl border border-black/[0.04] bg-surface px-6 py-16 text-center shadow-card">
           <CalendarRange className="mx-auto size-10 text-faint" />
-          <h2 className="mt-4 text-[20px] font-semibold tracking-tight">No schedule for this week yet</h2>
-          <p className="mx-auto mt-1 max-w-md text-[14px] text-muted">Creating the week turns the facility's staffing budget into open shifts. Nobody is assigned until you place them.</p>
-          {props.permissions.manage && (
-            <div className="mt-6 flex justify-center gap-2">
-              <Button size="lg" disabled={pending} onClick={() => run(() => generateWeekAction(props.facility.id, props.week))}>
-                {pending ? "Creating…" : "Create this week's schedule"}
-              </Button>
-              <Button size="lg" variant="secondary" disabled={pending} onClick={() => run(() => generateWeekAction(props.facility.id, props.week, 4))}>
-                Create 4 weeks
-              </Button>
-            </div>
-          )}
+          <h2 className="mt-4 text-[20px] font-semibold tracking-tight">{props.tabs.length ? "No schedule for this week" : "No staffing budget yet"}</h2>
+          <p className="mx-auto mt-1 max-w-md text-[14px] text-muted">
+            {props.tabs.length
+              ? "Schedules are made automatically from the staffing budget for this week and every week ahead. This past week was never scheduled in Shift HQ."
+              : "This building's schedule appears here automatically once it has a staffing budget (Facilities → Import staffing, or the building's Staffing budget tab)."}
+          </p>
         </div>
       ) : (
         <div className="flex flex-col gap-4 xl:flex-row">

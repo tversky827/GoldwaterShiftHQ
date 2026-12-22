@@ -92,8 +92,8 @@ export function MonthBoard(props: {
         </div>
         {created > 0 && props.permissions.manage && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" disabled={pending} onClick={() => run(() => generateMonthAction(props.facility.id, props.month))} title="Create missing weeks and pick up budget changes">
-              <CalendarRange /> {created < props.weeks.length ? "Create the rest of the month" : "Sync with budget"}
+            <Button variant="outline" size="sm" disabled={pending} onClick={() => run(() => generateMonthAction(props.facility.id, props.month))} title="Pick up budget changes">
+              <CalendarRange /> Sync with budget
             </Button>
             {props.permissions.publish && (
               <Button size="md" disabled={pending} onClick={() => run(() => publishMonthAction(props.facility.id, props.month))}>
@@ -130,15 +130,12 @@ export function MonthBoard(props: {
       {created === 0 ? (
         <div className="rounded-3xl border border-black/[0.04] bg-surface px-6 py-16 text-center shadow-card">
           <CalendarRange className="mx-auto size-10 text-faint" />
-          <h2 className="mt-4 text-[20px] font-semibold tracking-tight">No schedule for {monthName} yet</h2>
-          <p className="mx-auto mt-1 max-w-md text-[14px] text-muted">Creating the month turns the facility&apos;s staffing budget into open shifts for every week of {monthName}. Nobody is assigned until you place them.</p>
-          {props.permissions.manage && (
-            <div className="mt-6 flex justify-center">
-              <Button size="lg" disabled={pending} onClick={() => run(() => generateMonthAction(props.facility.id, props.month))}>
-                {pending ? "Creating…" : `Create ${monthName}'s schedule`}
-              </Button>
-            </div>
-          )}
+          <h2 className="mt-4 text-[20px] font-semibold tracking-tight">{props.tabs.length ? `No schedule for ${monthName}` : "No staffing budget yet"}</h2>
+          <p className="mx-auto mt-1 max-w-md text-[14px] text-muted">
+            {props.tabs.length
+              ? "Schedules are made automatically from the staffing budget for this week and every week ahead. This past month was never scheduled in Shift HQ."
+              : "This building's schedule appears here automatically once it has a staffing budget (Facilities → Import staffing, or the building's Staffing budget tab)."}
+          </p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-black/[0.04] bg-surface shadow-card">

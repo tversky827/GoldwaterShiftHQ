@@ -77,6 +77,6 @@ describe("monthly scheduling", () => {
   it("publishing needs publish permission and an existing month", async () => {
     const employee = await actorFor(db, "employee@demo.test");
     await expect(publishMonth(db, employee, ctxFor(employee), mgr.id, MONTH)).rejects.toThrow();
-    await expect(publishMonth(db, scheduler, ctxFor(scheduler), mgr.id, shiftMonth(MONTH, 6))).rejects.toThrow(/Create the month first/);
+    await expect(publishMonth(db, scheduler, ctxFor(scheduler), mgr.id, shiftMonth(MONTH, 6))).rejects.toThrow(/no schedule for this month/);
   });
 });

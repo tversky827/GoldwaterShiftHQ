@@ -7,7 +7,7 @@
 import { log } from "./log";
 
 const EVERY_MS = 5 * 60_000;
-const g = globalThis as unknown as { __gshqReportTimer?: ReturnType<typeof setInterval>; __gshqReportRunning?: boolean };
+const g = globalThis as unknown as { __gshqReportTimer?: ReturnType<typeof setInterval>; __gshqReportRunning?: boolean; __gshqAheadAt?: number };
 
 export function startReportTimer() {
   if (g.__gshqReportTimer || process.env.NODE_ENV === "test" || process.env.DISABLE_BACKGROUND_JOBS === "true" || process.env.NEXT_PHASE === "phase-production-build") return;
@@ -24,6 +24,16 @@ export function startReportTimer() {
       // Bulk app invitations go out a few at a time (own guard; never blocks the rest).
       void import("./bulk-invites").then((m) => m.runInviteQueue(db)).catch((e) => log.error("bulk_invite.run_failed", { message: (e as Error)?.message }));
       await sched.readCensusIfDue(db);
+      // Schedules always exist ahead of time (every 6 hours per server; only missing weeks are made).
+      if (Date.now() - (g.__gshqAheadAt ?? 0) > 6 * 60 * 60_000) {
+        g.__gshqAheadAt = Date.now();
+        void import("./scheduling/schedules")
+          .then(async (m) => {
+            const made = await m.keepSchedulesAhead(db);
+            if (made) log.info("schedules.made_ahead", { weeks: made });
+          })
+          .catch((e) => log.error("schedules.ahead_failed", { message: (e as Error)?.message }));
+      }
       // Clipboard's SFTP feed (own guard and 30-minute pace).
       void import("./agency-feed").then((m) => m.readAgencyFeedIfDue(db)).catch((e) => log.error("agency_feed.run_failed", { message: (e as Error)?.message }));
       const r = await runReportSubscriptions(db);

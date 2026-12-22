@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ui/action-form";
@@ -60,6 +62,11 @@ export async function importStaffingAction(_: FormState, fd: FormData): Promise<
     const { rows, errors } = rowsFromTable(await tableFromFile(file.name, await file.arrayBuffer()));
     if (errors.length) return { ok: false, error: `Nothing was imported. Please fix: ${errors.slice(0, 8).join(" ")}${errors.length > 8 ? ` (and ${errors.length - 8} more)` : ""}` };
     const r = await importStaffing(db, actor, audit, rows);
+    // Schedules always exist: buildings that just got a budget get their weeks right after the import.
+    after(async () => {
+      const { keepSchedulesAhead } = await import("@/server/scheduling/schedules");
+      await keepSchedulesAhead(db).catch(() => undefined);
+    });
     return { ok: true, message: r.message };
   });
   revalidatePath("/facilities");

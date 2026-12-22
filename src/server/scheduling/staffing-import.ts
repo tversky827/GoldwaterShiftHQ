@@ -311,6 +311,6 @@ export async function importStaffing(db: Db, actor: Actor, ctx: AuditContext, ro
   });
   return {
     counts,
-    message: `Staffing imported for ${counts.facilities} ${counts.facilities === 1 ? "facility" : "facilities"}: ${counts.shiftsCreated} shift times added, ${counts.budgetCells} staffing numbers set${created.length ? `, new job types: ${created.join(", ")}` : ""}. Next: open a facility's Schedule to build a week.`,
+    message: `Staffing imported for ${counts.facilities} ${counts.facilities === 1 ? "facility" : "facilities"}: ${counts.shiftsCreated} shift times added, ${counts.budgetCells} staffing numbers set${created.length ? `, new job types: ${created.join(", ")}` : ""}. Schedules are ready on the Schedule page.`,
   };
 }

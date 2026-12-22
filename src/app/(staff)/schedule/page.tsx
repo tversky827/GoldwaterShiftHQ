@@ -10,7 +10,7 @@ import { can } from "@/server/rbac/access";
 import { pendingApprovals } from "@/server/scheduling/assignments";
 import { extraShiftRequests } from "@/server/scheduling/extra-shifts";
 import { effectiveRules } from "@/server/scheduling/rules";
-import { monthLabel, monthView, monthWeeks, normalizeMonth, normalizeWeek, scheduleTabs, schedulingRoster, shiftMonth, weekView } from "@/server/scheduling/schedules";
+import { ensureWeeksExist, monthLabel, monthView, monthWeeks, normalizeMonth, normalizeWeek, scheduleTabs, schedulingRoster, shiftMonth, weekView } from "@/server/scheduling/schedules";
 import { ScheduleBoard } from "./board";
 import { MonthBoard } from "./month-board";
 import { VIEW_COOKIE } from "./view-pref";
@@ -39,6 +39,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     if (sp.view !== "month" || sp.facilityId !== facility.id || sp.month !== month || (sp.pos ?? "") !== pos || sp.week) {
       redirect(`/schedule?${new URLSearchParams({ view: "month", facilityId: facility.id, month, ...(pos ? { pos } : {}) })}`);
     }
+    // Schedules always exist: any current or future week of this month is made if it's missing.
+    await ensureWeeksExist(db, facility.id, weeks);
     const mv = await monthView(db, actor, facility.id, month, pos || undefined);
     const thisWeek = normalizeWeek(undefined, facility.timezone);
     const weekForSwitch = weeks.includes(thisWeek) ? thisWeek : weeks[0] === `${month}-01` ? weeks[0] : weeks[1] ?? weeks[0];
@@ -70,6 +72,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     const q = new URLSearchParams({ view: "week", facilityId: facility.id, week, ...(pos ? { pos } : {}) });
     redirect(`/schedule?${q}`);
   }
+  await ensureWeeksExist(db, facility.id, [week]);
   const [view, roster, approvals] = await Promise.all([
     weekView(db, actor, facility.id, week, { positionId: pos || undefined }),
     schedulingRoster(db, actor, facility.id, week),
