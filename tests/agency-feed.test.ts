@@ -4,7 +4,7 @@ import type { Db } from "@/db";
 import { agencyBookings, agencyFeedShifts, agencyShifts, positions, shifts } from "@/db/schema";
 import { addDaysStr, localDate, weekStartOf } from "@/lib/tz";
 import { agencyShiftsFor, saveAgencyRows } from "@/server/agency";
-import { applyFeed, feedStatus, isFeedCsv, parseFeedCsv, pullFeed, type SftpLike } from "@/server/agency-feed";
+import { applyFeed, feedStatus, isFeedCsv, parseFeedCsv, pullFeed, retryWaiting, type SftpLike } from "@/server/agency-feed";
 import { unfilledShifts } from "@/server/marketplace/listings";
 import { bookAgency, cancelAgencyBooking } from "@/server/scheduling/agency-bookings";
 import { filledCountOf } from "@/server/scheduling/filled";
@@ -97,7 +97,11 @@ describe("Clipboard SFTP feed", () => {
     const st = await feedStatus(db, orgId);
     expect(st.waiting.map((w) => w.placement)).toContain("no_schedule");
 
+    // Retried without a new file once the schedule exists.
+    expect((await retryWaiting(db, orgId)).message).toMatch(/no schedule created yet for that day: 1 \(Maple Grove/);
     await ensureWeek(db, probe.sched, ctxFor(probe.sched), mgr.id, week);
+    const rr = await retryWaiting(db, orgId);
+    expect(rr.placed).toBe(1);
     r = await applyFeed(db, orgId, parseFeedCsv(csv(row)), "w2.csv");
     expect(r.placed).toBe(1);
     expect(r.waiting).toBe(0);

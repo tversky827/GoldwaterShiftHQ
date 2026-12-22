@@ -264,6 +264,8 @@ export async function applyFeed(db: Db, organizationId: string, parsed: { rows: 
   const unknownBuildings = new Set<string>();
   const unknownRoles = new Set<string>();
   const s = { booked: 0, placed: 0, waiting: 0, removed: 0, worked: 0, overtime: 0 };
+  const waitingBy = new Map<string, Map<string, number>>();
+  const examples: string[] = [];
   const fedDays = new Set<string>();
   const sourceRef = fileName ? `sftp:${fileName}`.slice(0, 200) : "sftp";
 
@@ -378,7 +380,13 @@ export async function applyFeed(db: Db, organizationId: string, parsed: { rows: 
           }
         }
         if (placement === "placed") s.placed++;
-        if (placement && RETRY.has(placement)) s.waiting++;
+        if (placement && RETRY.has(placement)) {
+          s.waiting++;
+          const w = waitingBy.get(placement) ?? new Map<string, number>();
+          w.set(fac.name, (w.get(fac.name) ?? 0) + 1);
+          waitingBy.set(placement, w);
+          if (placement === "no_match" && examples.length < 5) examples.push(`${fac.name} ${r.role} ${r.start!.toLocaleString("en-US", { timeZone: fac.timezone, month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}–${r.end!.toLocaleTimeString("en-US", { timeZone: fac.timezone, hour: "numeric", minute: "2-digit" })}`);
+        }
         await tx.update(agencyFeedShifts).set({ placement, bookingId }).where(eq(agencyFeedShifts.id, f.id));
       });
     } catch (e) {
@@ -393,10 +401,49 @@ export async function applyFeed(db: Db, organizationId: string, parsed: { rows: 
   }
   await audit(db, SYSTEM(organizationId), { action: "agency.feed_applied", entityType: "agency_feed", after: { file: fileName, rows: parsed.rows.length, ...s, unknownBuildings: [...unknownBuildings], unknownRoles: [...unknownRoles], problems: parsed.problems.length } });
   const parts = [`${parsed.rows.length} rows read: ${s.placed} booked shifts on the schedule${s.waiting ? `, ${s.waiting} waiting for a matching opening` : ""}, ${s.worked} worked shifts, ${s.overtime} overtime charges${s.removed ? `, ${s.removed} cancellations taken off the schedule` : ""}.`];
+  const WHY: Record<string, string> = { no_schedule: "no schedule created yet for that day", no_match: "no shift at matching times/job", full: "shift already full" };
+  for (const [why, by] of waitingBy) parts.push(`Waiting, ${WHY[why] ?? why}: ${[...by.values()].reduce((a, b) => a + b, 0)} (${[...by.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(", ")}).`);
+  if (examples.length) parts.push(`Examples with no matching shift: ${examples.join("; ")}.`);
   if (unknownBuildings.size) parts.push(`Not matched to a building: ${[...unknownBuildings].join(", ")}.`);
   if (unknownRoles.size) parts.push(`Roles with no matching job type: ${[...unknownRoles].join(", ")}.`);
   if (parsed.problems.length) parts.push(`${parsed.problems.length} line(s) skipped.`);
   return { rows: parsed.rows.length, ...s, unknownBuildings: [...unknownBuildings], unknownRoles: [...unknownRoles], problems: parsed.problems.length, message: parts.join(" ") };
+}
+
+/**
+ * Tries again to put waiting Clipboard bookings on the schedule (a schedule may have been created,
+ * or an opening freed, since the file was read). Runs on every pickup, even when there's no new file.
+ */
+export async function retryWaiting(db: Db, organizationId: string, now = new Date()) {
+  const rows = await db
+    .select()
+    .from(agencyFeedShifts)
+    .where(and(eq(agencyFeedShifts.organizationId, organizationId), eq(agencyFeedShifts.status, "BOOKED"), inArray(agencyFeedShifts.placement, [...RETRY]), gte(agencyFeedShifts.scheduledEnd, now)));
+  let placed = 0;
+  const by = new Map<string, Map<string, number>>();
+  for (const f of rows) {
+    try {
+      const p = await db.transaction(async (tx) => {
+        const p = await placeBooking(tx, organizationId, f);
+        await tx.update(agencyFeedShifts).set({ placement: p.placement, bookingId: p.bookingId ?? f.bookingId, updatedAt: now }).where(eq(agencyFeedShifts.id, f.id));
+        return p;
+      });
+      if (p.placement === "placed") placed++;
+      else {
+        const b = f.building.replace(/^goldwater care\s+/i, "");
+        const w = by.get(p.placement) ?? new Map<string, number>();
+        w.set(b, (w.get(b) ?? 0) + 1);
+        by.set(p.placement, w);
+      }
+    } catch (e) {
+      log.error("agency_feed.retry_failed", { shiftId: f.externalId, message: (e as Error)?.message });
+    }
+  }
+  const WHY: Record<string, string> = { no_schedule: "no schedule created yet for that day", no_match: "no shift at matching times/job", full: "shift already full" };
+  const waiting = rows.length - placed;
+  const parts = [`${placed} waiting Clipboard bookings put on the schedule; ${waiting} still waiting.`];
+  for (const [why, m] of by) parts.push(`${WHY[why] ?? why}: ${[...m.values()].reduce((a, b) => a + b, 0)} (${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(", ")}).`);
+  return { placed, waiting, message: parts.join(" ") };
 }
 
 async function upsertAgencyShift(tx: Tx, v: typeof agencyShifts.$inferInsert & { externalId: string }) {
@@ -434,6 +481,8 @@ export const feedConfigured = () => {
   const c = feedConfig();
   return !!(c.host && c.username && c.privateKey && !c.off);
 };
+
+const g = globalThis as unknown as { __gshqFeedAt?: number; __gshqFeedRunning?: boolean; __gshqFeedRetryLogged?: boolean };
 
 export interface SftpLike {
   connect(o: Record<string, unknown>): Promise<unknown>;
@@ -484,7 +533,15 @@ export async function pullFeed(db: Db, organizationId: string, opts: { client?: 
       await record("ok", msg, { details: { files: 0, other } });
       return { ok: true as const, message: msg };
     }
-    if (!opts.force && lastOk?.fileName === newest.name) return { ok: true as const, message: `Already up to date (${newest.name}).`, skipped: true };
+    if (!opts.force && lastOk?.fileName === newest.name) {
+      const r = await retryWaiting(db, organizationId, now);
+      // Log when something moved, and once per server start (so the reasons are visible after an update).
+      if (r.placed || !g.__gshqFeedRetryLogged) {
+        g.__gshqFeedRetryLogged = true;
+        log.info("agency_feed.retry", { placed: r.placed, waiting: r.waiting, message: r.message });
+      }
+      return { ok: true as const, message: `Already up to date (${newest.name}). ${r.message}`, skipped: true };
+    }
     if (newest.size > 20_000_000) throw new Error(`${newest.name} is too large (${newest.size} bytes).`);
     const dir = c.dir.endsWith("/") ? c.dir : `${c.dir}/`;
     const data = await client.get(`${dir}${newest.name}`);
@@ -504,7 +561,7 @@ export async function pullFeed(db: Db, organizationId: string, opts: { client?: 
   }
 }
 
-const g = globalThis as unknown as { __gshqFeedAt?: number; __gshqFeedRunning?: boolean };
+
 
 /** Every 30 minutes (Clipboard adds a file every 6 hours; a file already applied is skipped cheaply). */
 export async function readAgencyFeedIfDue(db: Db, now = Date.now()) {
