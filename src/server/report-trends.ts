@@ -30,6 +30,9 @@ export type Grain = (typeof GRAINS)[number];
 export interface TrendPoint {
   hours: number;
   dollars: number | null;
+  /** The agency part of `hours` / `dollars` (shown as its own colour in the bars). */
+  agencyHours: number;
+  agencyDollars: number | null;
   residentDays: number;
 }
 export interface TrendPeriod {
@@ -156,7 +159,7 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
   const ids = facs.map((x) => x.id);
   const facPeriods = new Map(facs.map((x) => [x.id, groupPeriods.get(anchorOf(x)) ?? periods]));
   const dollarsAvailable = can(actor, "pay.view");
-  const empty = (): TrendPoint => ({ hours: 0, dollars: dollarsAvailable ? 0 : null, residentDays: 0 });
+  const empty = (): TrendPoint => ({ hours: 0, dollars: dollarsAvailable ? 0 : null, agencyHours: 0, agencyDollars: dollarsAvailable ? 0 : null, residentDays: 0 });
 
   // Punch hours per facility, day, person, job and department (as in the other reports).
   const tk = ids.length
@@ -228,7 +231,9 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
     const J = F.jobs.get("Agency") ?? (F.jobs.set("Agency", periods.map(empty)), F.jobs.get("Agency")!);
     for (const p of [F.points[pi], J[pi]]) {
       p.hours += a.hours;
+      p.agencyHours += a.hours;
       if (p.dollars !== null) p.dollars += a.charge ?? 0;
+      if (p.agencyDollars !== null) p.agencyDollars += a.charge ?? 0;
     }
   }
   for (const c of ids.length ? await censusFor(db, actor.organizationId, ids, from, to) : []) {
@@ -237,12 +242,14 @@ export async function trendsReport(db: Db, actor: Actor, f: DimensionFilter & { 
     if (pi >= 0 && F && m.date(c.date)) F.points[pi].residentDays += c.residents;
   }
 
-  const round = (p: TrendPoint): TrendPoint => ({ hours: r1(p.hours), dollars: p.dollars === null ? null : r2(p.dollars), residentDays: p.residentDays });
+  const round = (p: TrendPoint): TrendPoint => ({ hours: r1(p.hours), dollars: p.dollars === null ? null : r2(p.dollars), agencyHours: r1(p.agencyHours), agencyDollars: p.agencyDollars === null ? null : r2(p.agencyDollars), residentDays: p.residentDays });
   const company = periods.map((_, i) => {
     const c = empty();
     for (const F of fac.values()) {
       c.hours += F.points[i].hours;
       if (c.dollars !== null) c.dollars += F.points[i].dollars ?? 0;
+      c.agencyHours += F.points[i].agencyHours;
+      if (c.agencyDollars !== null) c.agencyDollars += F.points[i].agencyDollars ?? 0;
       c.residentDays += F.points[i].residentDays;
     }
     return round(c);

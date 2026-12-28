@@ -107,6 +107,10 @@ describe("agency shifts in reports", () => {
     const ag = tr.facilities[0].jobs.find((j) => j.job === "Agency")!;
     expect(ag.points.reduce((a, p) => a + p.hours, 0)).toBe(20);
     expect(ag.points.reduce((a, p) => a + (p.dollars ?? 0), 0)).toBe(1040);
+    // The building's bars carry the agency part separately (drawn in its own colour).
+    expect(tr.facilities[0].points.reduce((a, p) => a + p.agencyHours, 0)).toBe(20);
+    expect(tr.facilities[0].points.reduce((a, p) => a + (p.agencyDollars ?? 0), 0)).toBe(1040);
+    expect(tr.company.reduce((a, p) => a + p.agencyHours, 0)).toBe(20);
 
     const at = await attendanceReport(db, corp, { preset: "custom", from: D, to: D, facilityId: mgr.id });
     expect(at.laborCost?.totals).toMatchObject({ agencyHours: 20, agency: 1040 });

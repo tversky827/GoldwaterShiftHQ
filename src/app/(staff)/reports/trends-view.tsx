@@ -19,6 +19,28 @@ function valueOf(p: TrendPoint, m: Measure, b: Basis): number | null {
   if (b === "ppd") return p.residentDays ? v / p.residentDays : null;
   return v;
 }
+/** The agency part of a bar, on the same measure and basis. */
+function agencyOf(p: TrendPoint, m: Measure, b: Basis): number | null {
+  const v = m === "dollars" ? p.agencyDollars : p.agencyHours;
+  if (v === null || !v) return null;
+  if (b === "ppd") return p.residentDays ? v / p.residentDays : null;
+  return v;
+}
+/** Colour key for the stacked bars; only shown when some agency is in the bars. */
+function Legend({ dark }: { dark?: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-4 text-[12px]", dark ? "text-white/75" : "text-muted")}>
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cn("size-2.5 rounded-sm", dark ? "bg-periwinkle" : "bg-accent")} />
+        Goldwater staff
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-2.5 rounded-sm bg-coral" />
+        Agency
+      </span>
+    </div>
+  );
+}
 function fmt(v: number | null, m: Measure, b: Basis) {
   if (v === null) return "—";
   if (m === "dollars") return v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: b === "ppd" ? 2 : 0, minimumFractionDigits: b === "ppd" ? 2 : 0 });
@@ -41,8 +63,11 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
   );
 }
 
-/** Bars with a trend line and the change from the previous period above each bar (red = up, green = down). */
-function Chart({ values, labels, partial, dark, zoom, height = 190, m, b }: { values: (number | null)[]; labels: string[]; partial: boolean[]; dark?: boolean; zoom?: boolean; height?: number; m: Measure; b: Basis }) {
+/**
+ * Bars with a trend line and the change from the previous period above each bar (red = up, green = down).
+ * With `agency`, each bar is split: Goldwater staff at the bottom, agency (coral) stacked on top.
+ */
+function Chart({ values, agency, labels, partial, dark, zoom, height = 190, m, b }: { values: (number | null)[]; agency?: (number | null)[]; labels: string[]; partial: boolean[]; dark?: boolean; zoom?: boolean; height?: number; m: Measure; b: Basis }) {
   const W = 600;
   const H = height;
   const top = 26;
@@ -63,13 +88,22 @@ function Chart({ values, labels, partial, dark, zoom, height = 190, m, b }: { va
       {[0, 0.5, 1].map((g) => (
         <line key={g} x1={0} x2={W} y1={top + (H - top - bottom) * g} y2={top + (H - top - bottom) * g} className={dark ? "stroke-white/15" : "stroke-line"} strokeWidth={1} />
       ))}
-      {values.map((v, i) =>
-        v === null ? null : (
-          <rect key={i} x={step * i + (step - bw) / 2} y={y(v)} width={bw} height={Math.max(0, H - bottom - y(v))} rx={3} className={cn(dark ? "fill-periwinkle" : "fill-accent", partial[i] && "opacity-45")}>
-            <title>{`${labels[i]}${partial[i] ? " (so far)" : ""}: ${fmt(v, m, b)}`}</title>
-          </rect>
-        ),
-      )}
+      {values.map((v, i) => {
+        if (v === null) return null;
+        const a = Math.min(agency?.[i] ?? 0, v);
+        const x = step * i + (step - bw) / 2;
+        const tip = `${labels[i]}${partial[i] ? " (so far)" : ""}: ${fmt(v, m, b)}${a ? ` (Goldwater staff ${fmt(v - a, m, b)}, agency ${fmt(a, m, b)})` : ""}`;
+        return (
+          <g key={i} className={cn(partial[i] && "opacity-45")}>
+            <title>{tip}</title>
+            <rect x={x} y={y(v)} width={bw} height={Math.max(0, H - bottom - y(v))} rx={3} className={dark ? "fill-periwinkle" : "fill-accent"} />
+            {a > 0 && (
+              // The agency part, drawn over the top of the bar with a thin gap so the two read apart.
+              <rect x={x} y={y(v)} width={bw} height={Math.max(0, y(v - a) - y(v))} rx={3} className={cn("fill-coral", dark ? "stroke-midnight" : "stroke-white")} strokeWidth={1.5} />
+            )}
+          </g>
+        );
+      })}
       {line.length > 1 && <polyline points={line.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" className={dark ? "stroke-white" : "stroke-midnight"} strokeWidth={2.5} strokeLinejoin="round" />}
       {pts.map((p, i) => p && <circle key={i} cx={p.x} cy={p.y} r={4} className={dark ? "fill-midnight stroke-white" : "fill-white stroke-midnight"} strokeWidth={2} />)}
       {showLabels &&
@@ -93,6 +127,8 @@ function Chart({ values, labels, partial, dark, zoom, height = 190, m, b }: { va
     </svg>
   );
 }
+
+const hasAgency = (pts: TrendPoint[]) => pts.some((p) => p.agencyHours > 0);
 
 export function TrendsView({ r }: { r: TrendsReport }) {
   const router = useRouter();
@@ -138,8 +174,13 @@ export function TrendsView({ r }: { r: TrendsReport }) {
           Latest {PERIOD_WORD[r.grain]} ({labels.at(-1)}
           {partial.at(-1) ? ", so far" : ""}){coChange !== null ? ` · ${pctText(coChange)} vs the one before` : ""}
         </div>
+        {hasAgency(r.company) && (
+          <div className="mt-2">
+            <Legend dark />
+          </div>
+        )}
         <div className="mt-2">
-          <Chart dark values={r.company.map((p) => valueOf(p, m, b))} labels={labels} partial={partial} m={m} b={b} height={170} />
+          <Chart dark values={r.company.map((p) => valueOf(p, m, b))} agency={r.company.map((p) => agencyOf(p, m, b))} labels={labels} partial={partial} m={m} b={b} height={170} />
         </div>
       </div>
 
@@ -159,8 +200,13 @@ export function TrendsView({ r }: { r: TrendsReport }) {
                 <div className="text-[13px] text-muted">
                   latest {r.grain === "biweekly" && f.periods.at(-1) ? `pay period ${f.periods.at(-1)!.from.slice(5).replace("-", "/")}–${f.periods.at(-1)!.to.slice(5).replace("-", "/")}` : fl.at(-1)} · {unit}
                 </div>
+                {hasAgency(f.points) && (
+                  <div className="mt-2">
+                    <Legend />
+                  </div>
+                )}
                 <div className="mt-2">
-                  <Chart values={f.points.map((p) => valueOf(p, m, b))} labels={fl} partial={fp} m={m} b={b} />
+                  <Chart values={f.points.map((p) => valueOf(p, m, b))} agency={f.points.map((p) => agencyOf(p, m, b))} labels={fl} partial={fp} m={m} b={b} />
                 </div>
               </Card>
             </button>
@@ -171,7 +217,7 @@ export function TrendsView({ r }: { r: TrendsReport }) {
       <p className="text-[12px] leading-relaxed text-faint">
         Hours are clocked hours from Attendance on Demand.{" "}
         {r.dollarsAvailable ? `Dollars are an estimate: hours × each person's Paycor base rate, plus half-time over the weekly overtime threshold (${r.ratedShare ?? 0}% of hours had a pay rate). Payroll remains the official record. ` : ""}
-        Per patient-day divides by residents in house from the daily census. Faded bars are periods still in progress or cut short by the dates. Agency staff aren&rsquo;t included (they don&rsquo;t clock in through Attendance on Demand).
+        Per patient-day divides by residents in house from the daily census. Faded bars are periods still in progress or cut short by the dates. Agency (coral, on top of each bar) is Clipboard&rsquo;s worked shifts: their hours, and dollars = what Clipboard charged (not an estimate). Agency is left out when you narrow to a department or one person.
       </p>
 
       <Dialog.Root open={!!fac} onOpenChange={(o) => !o && setOpen(null)}>
@@ -193,7 +239,9 @@ function Detail({ f, r, m, b }: { f: TrendsReport["facilities"][number]; r: Tren
   const num = (v: number | null, d = 0) => (v === null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
   const rows: { label: string; strong?: boolean; v: (p: TrendPoint) => string }[] = [
     ...(r.dollarsAvailable ? [{ label: "Labor $ (estimate)", strong: true, v: (p: TrendPoint) => money(p.dollars) }] : []),
+    ...(r.dollarsAvailable && hasAgency(f.points) ? [{ label: "of which agency $", v: (p: TrendPoint) => (p.agencyDollars ? money(p.agencyDollars) : "—") }] : []),
     { label: "Clocked hours", strong: !r.dollarsAvailable, v: (p) => num(p.hours) },
+    ...(hasAgency(f.points) ? [{ label: "of which agency hours", v: (p: TrendPoint) => (p.agencyHours ? num(p.agencyHours) : "—") }] : []),
     { label: "Patient-days", v: (p) => (p.residentDays ? num(p.residentDays) : "—") },
     ...(r.dollarsAvailable ? [{ label: "$ per patient-day", v: (p: TrendPoint) => (p.residentDays && p.dollars !== null ? money(p.dollars / p.residentDays, 2) : "—") }] : []),
     { label: "Hours per patient-day", v: (p) => (p.residentDays ? num(p.hours / p.residentDays, 2) : "—") },
@@ -252,7 +300,7 @@ function Detail({ f, r, m, b }: { f: TrendsReport["facilities"][number]; r: Tren
                 <span className="truncate text-[14px] font-semibold">{j.job}</span>
                 <span className="tabular text-[15px] font-bold">{fmt(vals.at(-1) ?? null, m, b)}</span>
               </div>
-              <Chart zoom values={vals} labels={labels} partial={partial} m={m} b={b} height={150} />
+              <Chart zoom values={vals} agency={j.job === "Agency" ? vals : undefined} labels={labels} partial={partial} m={m} b={b} height={150} />
             </div>
           );
         })}
