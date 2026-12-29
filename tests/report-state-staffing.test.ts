@@ -58,6 +58,9 @@ describe("Illinois staffing rules", () => {
     expect(autoStateCategory("", "Social Services Director")).toBe("part30");
     expect(autoStateCategory("", "Activity Aide")).toBe("other");
     expect(autoStateCategory("", "Physical Therapist")).toBe("other");
+    expect(autoStateCategory("", "PT Assistant")).toBe("other");
+    expect(autoStateCategory("", "Recreational Program Director")).toBe("part30");
+    expect(autoStateCategory("", "Maintenance Director")).toBe("none");
     expect(autoStateCategory("", "Housekeeping")).toBe("none");
     expect(autoStateCategory("", "Cook")).toBe("none");
     expect(autoStateCategory("NURSE", "Nurse")).toBe("none");

@@ -48,10 +48,10 @@ export function autoStateCategory(code: string, name: string): StateCategory {
   if (has(/\b(don|director of nursing|director of nurses)\b/)) return "don";
   if (has(/\b(lpn|lvn|licensed practical|licensed vocational)\b/)) return "lpn";
   if (has(/\b(rn|rns|registered nurse)\b/)) return "rn";
-  if (has(/\b(social services? director|director of social|ssd|qualified activit|activit\w* director|director of activit)\b/)) return "part30";
+  if (has(/\b(social services? director|director of social|ssd|qualified activit|activit\w* director|director of activit|recreation\w*( program)? director)\b/)) return "part30";
   if (has(/\b(social work\w*|social services?)\b/)) return "part30";
   if (has(/\b(cna|cnas|nurse aide|nursing assistant|certified nurse|cma|med\w* aide|med tech|medication tech|restorative)\b/)) return "aide";
-  if (has(/\b(physical therap\w*|occupational therap\w*|speech|slp|respiratory|pta|ota|cota|rehab\w*|therap\w*|activit\w*|psych\w*|mental health)\b/)) return "other";
+  if (has(/\b(physical therap\w*|occupational therap\w*|speech|slp|respiratory|pta|ota|cota|pt assistant|ot assistant|therapy assistant|rehab\w*|therap\w*|activit\w*|psych\w*|mental health)\b/)) return "other";
   return "none";
 }
 
