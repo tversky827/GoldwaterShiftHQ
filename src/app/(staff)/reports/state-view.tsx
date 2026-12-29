@@ -160,7 +160,7 @@ export function StateView({ r }: { r: StateStaffingReport }) {
       )}
 
       <p className="text-[12px] leading-relaxed text-faint">
-        Illinois minimum staffing (210 ILCS 45/3-202.05; 77 Ill. Adm. Code 300.1230): 3.8 hours of direct care per skilled resident and 2.5 per intermediate resident each day, at least 25% of it by licensed nurses (RN or LPN) and at least 10% by RNs. Skilled = the census&rsquo;s Medicare, S-DSNP and insurance residents; everyone else in house is intermediate. Counted: RNs, LPNs, CNAs and other direct-care staff in full, the Director of Nursing at 50% and social services / activities directors at 30% (each job type&rsquo;s setting is in Settings → Classifications). Agency (Clipboard) shifts count.{" "}
+        Illinois minimum staffing (210 ILCS 45/3-202.05; 77 Ill. Adm. Code 300.1230): 3.8 hours of direct care per skilled resident and 2.5 per intermediate resident each day, at least 25% of it by licensed nurses (RN or LPN) and at least 10% by RNs. Skilled = straight Medicare A residents (the census&rsquo;s MCR column); everyone else in house is intermediate. Counted: RNs, LPNs, CNAs and other direct-care staff in full, the Director of Nursing at 50% and social services / activities directors at 30% (each job type&rsquo;s setting is in Settings → Classifications). Agency (Clipboard) shifts count.{" "}
         {past
           ? "Hours are clocked hours from Attendance on Demand (staff clock out for meals, so meals are already left out). Days without a census or without imported punches are grey and not counted. "
           : `Coming days use each building\u2019s average census over its last ${r.basisDays} census days, the filled schedule slots (staff, agency and fill-ins) at their paid hours less ${r.mealMinutes} minutes for meals on shifts of 6 hours or more, and the job types that aren\u2019t on the schedule (DON, therapy, social services\u2026) at their average for that weekday over the last 4 weeks. `}
@@ -246,7 +246,7 @@ function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onC
               </div>
               <div className="mt-4 rounded-2xl bg-fill px-4 py-3 text-[14px] text-ink-2">
                 <b>{h(d.residents, past ? 0 : 1)}</b> residents{past ? "" : " (recent average)"}: <b>{h(d.skilled, past ? 0 : 1)}</b> skilled × 3.8 h + <b>{h(d.intermediate, past ? 0 : 1)}</b> intermediate × 2.5 h = <b>{h(d.required, 1)} h</b> required
-                {d.assumedSkilled && <span className="text-caution"> (no payer mix in the census: all counted as skilled)</span>}
+                {d.assumedSkilled && <span className="text-caution"> (no Medicare count in the census: all counted as skilled)</span>}
                 {d.hprd !== null && (
                   <>
                     {" "}

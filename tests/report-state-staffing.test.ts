@@ -31,7 +31,7 @@ beforeAll(async () => {
     punch("6", 1, "CNA", 200),
   ]);
   await db.insert(facilityCensus).values([
-    { organizationId: orgId, facilityId: mgr.id, censusDate: D, residents: 50, details: { MCR: 10, "S-DSNP": 5, INS: 5, Medicaid: 30 }, source: "test" },
+    { organizationId: orgId, facilityId: mgr.id, censusDate: D, residents: 50, details: { MCR: 20, "S-DSNP": 5, INS: 5, Medicaid: 20 }, source: "test" },
     { organizationId: orgId, facilityId: mgr.id, censusDate: addDaysStr(D, 1), residents: 50, details: null, source: "test" },
   ]);
 });
@@ -39,8 +39,10 @@ beforeAll(async () => {
 describe("Illinois staffing rules", () => {
   it("works out the required hours and nurse shares", () => {
     expect(requirementFor(20, 30)).toEqual({ required: 151, licensedRequired: 37.75, rnRequired: 15.100000000000001 });
-    expect(skilledFromCensus({ MCR: 10, "S-DSNP": 5, INS: 5, Medicaid: 30 }, 50)).toBe(20);
-    expect(skilledFromCensus({ "Total S-DSNP M/C,INS": 18, MCR: 10 }, 50)).toBe(18);
+    // Skilled = straight Medicare A (MCR) only.
+    expect(skilledFromCensus({ MCR: 10, "S-DSNP": 5, INS: 5, Medicaid: 30 }, 50)).toBe(10);
+    expect(skilledFromCensus({ "Total S-DSNP M/C,INS": 18, MCR: 10 }, 50)).toBe(10);
+    expect(skilledFromCensus({ MCR: 10, INS: 5 }, 50, "MCR,INS")).toBe(15);
     expect(skilledFromCensus({ Medicaid: 30 }, 50)).toBeNull();
     expect(skilledFromCensus({ MCR: 80 }, 50)).toBe(50);
     expect(quarterOf("2026-12-29")).toMatchObject({ from: "2026-10-01", to: "2026-12-31", label: "Q4 2026" });
@@ -69,7 +71,7 @@ describe("state staffing report", () => {
     // 20 skilled × 3.8 + 30 intermediate × 2.5 = 151 h; counted 100 + 30 + 12 + 8 × 50% = 146 h.
     expect(d0).toMatchObject({ status: "short", skilled: 20, intermediate: 30, required: 151, actual: { total: 146, licensed: 46, rn: 16 }, short: { total: 5, licensed: 0, rn: 0 } });
     expect(d0.jobs.find((j) => j.job === "Cook")?.counted).toBe(0);
-    // No payer mix: everyone counted as skilled (50 × 3.8 = 190 h). 200 h of CNAs is enough in total, but no nurses.
+    // No Medicare count: everyone counted as skilled (50 × 3.8 = 190 h). 200 h of CNAs is enough in total, but no nurses.
     expect(d1).toMatchObject({ assumedSkilled: true, required: 190, status: "short", short: { total: 0, licensed: 47.5, rn: 19 } });
     expect(d2.status).toBe("nodata");
     const s = r.facilities[0].summary;

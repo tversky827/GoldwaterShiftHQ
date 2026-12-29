@@ -8,10 +8,10 @@
  *   Counted    job types by category (src/lib/state-staffing.ts): RN/LPN/CNA/other direct care
  *              100%, Director of Nursing 50% (RN time), social services / activities director 30%.
  *              Settable per job type in Settings → Classifications.
- *   Skilled    from the daily census payer mix: "Total S-DSNP M/C,INS" if present, else
- *              MCR + S-DSNP + INS (Medicare and Medicare-type plans). The rest are intermediate.
+ *   Skilled    straight Medicare A only: the daily census's MCR column (owner, 2026-12-29: that's
+ *              what Goldwater reports as skilled days). Everyone else in house is intermediate.
  *              Env STATE_SKILLED_COLUMNS (comma list of census column names) overrides.
- *              No payer mix that day = everyone counted as skilled (the stricter reading).
+ *              No MCR column that day = everyone counted as skilled (the stricter reading).
  *
  * Past days ("past"): clocked hours from AOD (staff clock out for meals, so meals are already
  * out) + Clipboard agency paid hours. A day needs a census and some punches, else "no data".
@@ -128,17 +128,9 @@ export function skilledFromCensus(details: Record<string, number> | null | undef
     const hits = entries.filter(([k]) => want.has(norm(k)));
     return hits.length ? hits.reduce((a, [, v]) => a + v, 0) : null;
   };
-  let v: number | null = null;
   const custom = spec.split(",").map((s) => s.trim()).filter(Boolean);
-  if (custom.length) v = pick(custom);
-  else {
-    const total = entries.find(([k]) => /total/i.test(k) && /dsnp|m\/?c/i.test(k) && /ins/i.test(k));
-    if (total) v = total[1];
-    else {
-      const parts = entries.filter(([k]) => /^(mcr|medicare|ins|insurance)$/i.test(k.trim()) || (/s-?dsnp/i.test(k) && !/total/i.test(k)));
-      v = parts.length ? parts.reduce((a, [, x]) => a + x, 0) : null;
-    }
-  }
+  // Skilled = straight Medicare A only (the census's MCR column), as Goldwater reports skilled days.
+  const v = pick(custom.length ? custom : ["MCR", "Medicare", "Medicare A", "Med A"]);
   return v === null ? null : Math.max(0, Math.min(residents, Math.round(v)));
 }
 
