@@ -14,6 +14,10 @@ export interface FilterState {
   day?: string;
   /** Daily / weekly / biweekly / monthly on the Trends tab. */
   grain?: string;
+  /** State staffing tab: past days or coming days, days ahead, census average window. */
+  mode?: string;
+  days?: number;
+  basis?: number;
 }
 
 export interface FilterOptions {
@@ -39,6 +43,15 @@ export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
   if (x.view) q.set("view", x.view);
   if (x.day && x.view === "daily") q.set("day", x.day);
   if (x.grain && x.view === "trends") q.set("grain", x.grain);
+  if (x.view === "state") {
+    if (x.mode === "future") {
+      q.set("mode", "future");
+      q.delete("from");
+      q.delete("to");
+      if (x.days) q.set("days", String(x.days));
+    }
+    if (x.basis) q.set("basis", String(x.basis));
+  }
   return `/reports?${q}`;
 }
 

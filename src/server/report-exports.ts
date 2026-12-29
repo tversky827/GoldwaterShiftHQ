@@ -339,3 +339,54 @@ export async function exportPositionDays(db: Db, actor: Actor, ctx: AuditContext
   await audit(db, ctx, { action: "report.exported", entityType: "report", facilityId: first.rows.length === 1 ? first.rows[0].facilityId : null, after: { format: "xlsx", sheet: "position_days", jobs: reports.map((r) => r.job.code), period: { from: first.from, to: first.to }, facilities: first.rows.length } });
   return out;
 }
+
+/** State staffing (Illinois minimum direct-care hours) as Excel: a summary, every day, and the hours behind each day. Audited. */
+export async function exportStateStaffing(db: Db, actor: Actor, ctx: AuditContext, input: { mode?: "past" | "future"; from?: string; to?: string; days?: number; basisDays?: number; facilityIds?: string[]; both?: boolean }) {
+  const scope = facilityScope(actor, "reports.export");
+  if (scope !== "all" && !scope.length) throw new ForbiddenError();
+  if (scope !== "all" && (input.facilityIds ?? []).some((id) => !scope.includes(id))) throw new ForbiddenError();
+  const { stateStaffingReport } = await import("./report-state-staffing");
+  const { STATE_CATEGORY_LABEL } = await import("@/lib/state-staffing");
+  const facilityIds = input.facilityIds?.length ? input.facilityIds : scope === "all" ? undefined : scope;
+  const reports = input.both
+    ? [await stateStaffingReport(db, actor, { mode: "past", from: input.from, to: input.to, facilityIds }), await stateStaffingReport(db, actor, { mode: "future", days: input.days ?? 14, basisDays: input.basisDays, facilityIds })]
+    : [await stateStaffingReport(db, actor, { mode: input.mode, from: input.from, to: input.to, days: input.days, basisDays: input.basisDays, facilityIds })];
+  const label = (m: string) => (m === "past" ? "Past" : "Coming");
+  const pct = (v: number | null) => (v === null ? null : v / 100);
+  const summary: Sheet = {
+    key: "state_summary",
+    name: "Summary",
+    columns: [{ header: "Days", width: 10 }, { header: "Building", width: 24 }, { header: "Days with data" }, { header: "Days short" }, { header: "Hours per resident", numFmt: "0.00" }, { header: "Required per resident", numFmt: "0.00" }, ...["Total", "Licensed", "RN"].flatMap((c) => [{ header: `${c}: days short` }, { header: `${c}: missing h`, numFmt: "0.0" }, { header: `${c}: % short on those days`, numFmt: "0.0%" }, { header: `${c}: over 10%?` }])],
+    rows: reports.flatMap((r) => r.facilities.map((f): Cell[] => [label(r.mode), f.name, f.summary.days, f.summary.daysShort, f.summary.avgHprd, f.summary.avgRequiredHprd, ...[f.summary.total, f.summary.licensed, f.summary.rn].flatMap((s): Cell[] => [s.daysShort, s.missing, pct(s.deviation), s.fineRisk ? "Yes" : "No"])])),
+  };
+  const byDay: Sheet = {
+    key: "state_days",
+    name: "By day",
+    columns: [{ header: "Days", width: 10 }, { header: "Building", width: 24 }, { header: "Date", width: 12 }, { header: "Status", width: 10 }, { header: "Residents", numFmt: "0.0" }, { header: "Skilled", numFmt: "0.0" }, { header: "Intermediate", numFmt: "0.0" }, { header: "Required h", numFmt: "0.0" }, { header: "Counted h", numFmt: "0.0" }, { header: "Over / short h", numFmt: "0.0" }, { header: "Licensed required h", numFmt: "0.0" }, { header: "Licensed counted h", numFmt: "0.0" }, { header: "RN required h", numFmt: "0.0" }, { header: "RN counted h", numFmt: "0.0" }, { header: "If all filled h", numFmt: "0.0" }, { header: "Note", width: 34 }],
+    rows: reports.flatMap((r) => r.facilities.flatMap((f) => f.days.map((d): Cell[] => [label(r.mode), f.name, d.date, d.status === "nodata" ? "No data" : d.status === "short" ? "Short" : "Met", d.residents, d.skilled, d.intermediate, d.required, d.status === "nodata" ? null : d.actual.total, d.status === "nodata" ? null : Math.round((d.actual.total - d.required) * 10) / 10, d.licensedRequired, d.status === "nodata" ? null : d.actual.licensed, d.rnRequired, d.status === "nodata" ? null : d.actual.rn, d.ifFilled ? d.ifFilled.total : null, d.note ?? (d.assumedSkilled ? "No payer mix in census: all counted as skilled" : null)]))),
+  };
+  const SOURCE: Record<string, string> = { scheduled: "Schedule", agency: "Agency", open: "Open slot", average: "Weekday average" };
+  const jobs: Sheet = {
+    key: "state_jobs",
+    name: "Hours by job",
+    columns: [{ header: "Days", width: 10 }, { header: "Building", width: 24 }, { header: "Date", width: 12 }, { header: "Job", width: 26 }, { header: "Counts as", width: 30 }, { header: "From", width: 16 }, { header: "Hours", numFmt: "0.0" }, { header: "Counted h", numFmt: "0.0" }],
+    rows: reports.flatMap((r) => r.facilities.flatMap((f) => f.days.flatMap((d) => d.jobs.map((j): Cell[] => [label(r.mode), f.name, d.date, j.job, STATE_CATEGORY_LABEL[j.category], j.source ? SOURCE[j.source] : "Punches", j.hours, j.counted])))),
+  };
+  const first = reports[0];
+  const about: Cell[][] = [
+    ["Shift HQ state staffing (Illinois minimum direct-care hours)"],
+    ...reports.map((r): Cell[] => [label(r.mode), r.mode === "past" ? `${r.from} to ${r.to}` : `${r.from} to ${r.to} (census = average of the last ${r.basisDays} census days)`]),
+    ["Generated by", actor.displayName],
+    [],
+    ["Requirement", "3.8 h per skilled resident + 2.5 h per intermediate resident each day; at least 25% by licensed nurses (RN/LPN) and 10% by RNs (210 ILCS 45/3-202.05, 77 Ill. Adm. Code 300.1230)."],
+    ["Skilled", "Census Medicare + S-DSNP + insurance residents (or the census total of those). Days without a payer mix count everyone as skilled."],
+    ["Counted", "RN, LPN, CNA and other direct care at 100%, Director of Nursing at 50%, social services / activities director at 30% (Settings > Classifications). Agency shifts count."],
+    ["Past", "Clocked hours from Attendance on Demand (meals clocked out) + agency paid hours. Days without a census or punches are 'No data'."],
+    ["Coming", `Filled schedule slots at paid hours less ${first.mealMinutes} min meal (shifts 6 h+), plus job types not on the schedule at their weekday average over the last 4 weeks.`],
+    ["% short", "Missing hours / required hours on the days that fell short only; the state fines a category only when this is over 10%. An estimate; the state uses PBJ and your self-reported census."],
+  ];
+  const where = first.facilities.length === 1 ? first.facilities[0].code : "all-facilities";
+  const out = { filename: `shifthq-state-staffing-${input.both ? "past-and-coming" : first.mode}-${where}-${first.from}-to-${reports.at(-1)!.to}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: (await toXlsx([summary, byDay, jobs], about)) as Buffer | string };
+  await audit(db, ctx, { action: "report.exported", entityType: "report", facilityId: first.facilities.length === 1 ? first.facilities[0].id : null, after: { format: "xlsx", sheet: "state", modes: reports.map((r) => r.mode), period: { from: first.from, to: reports.at(-1)!.to }, facilities: first.facilities.length } });
+  return { ...out, reports };
+}

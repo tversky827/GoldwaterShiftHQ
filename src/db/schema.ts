@@ -317,6 +317,8 @@ export const positions = pgTable(
     isActive: boolean().notNull().default(true),
     /** Other job types this one can fill (e.g. RN and LPN can both fill "Nurse" slots). */
     alsoFills: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /** Illinois minimum staffing category (src/lib/state-staffing.ts); null = guessed from the code/name. */
+    stateStaffing: text(),
     ...timestamps,
   },
   (t) => [unique("positions_org_code_uq").on(t.organizationId, t.code)],

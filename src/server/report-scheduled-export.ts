@@ -19,6 +19,7 @@ export const SCHEDULED_REPORTS = {
   overtime: "Overtime",
   calloffs: "Call-offs",
   attendance: "Attendance",
+  state: "State staffing",
   cost: "Labor cost",
 } as const;
 export type ScheduledReport = keyof typeof SCHEDULED_REPORTS;
@@ -64,6 +65,20 @@ export async function buildScheduledFile(db: Db, actor: Actor, ctx: AuditContext
     const r = await dailyLaborReport(db, actor, { date: to, facilityIds: p.facilityIds });
     const summary = r.sections.map((s) => `${s.title}: ${n(s.total.day.actual)} h worked vs ${n(s.total.day.budget)} h budget (${signed(s.total.day.variance)} h, ${signed(s.total.day.shiftEq)} shifts)`);
     return { filename: f.filename, contentType: f.contentType, body: f.body as Buffer, summary: summary.length ? summary : ["No budgeted job types for these buildings."] };
+  }
+
+  if (report === "state") {
+    // The chosen time frame (past days) and the next 14 days, in one file.
+    const { exportStateStaffing } = await import("./report-exports");
+    const f = await exportStateStaffing(db, actor, ctx, { both: true, from, to, days: 14, facilityIds: p.facilityIds });
+    const [past, coming] = f.reports;
+    const line = (r: typeof past, word: string) => {
+      const data = r.facilities.filter((x) => x.summary.days);
+      const short = data.filter((x) => x.summary.daysShort);
+      const risk = data.filter((x) => x.summary.total.fineRisk || x.summary.licensed.fineRisk || x.summary.rn.fineRisk);
+      return `${word}: ${plural(data.reduce((a, x) => a + x.summary.daysShort, 0), "building-day")} short of ${n(data.reduce((a, x) => a + x.summary.days, 0), 0)}${short.length ? ` (${short.map((x) => x.code).join(", ")})` : ""}${risk.length ? `; more than 10% short: ${risk.map((x) => x.code).join(", ")}` : ""}.`;
+    };
+    return { filename: f.filename, contentType: f.contentType, body: f.body as Buffer, summary: [line(past, `Past days (${past.from} to ${past.to})`), line(coming, `Coming ${coming.dates.length} days (with today's schedule)`)] };
   }
 
   if (report === "position_days") {

@@ -4,6 +4,7 @@ import { requirePermission } from "@/server/context";
 import { listPositions } from "@/server/facilities";
 import { hasOrgWide } from "@/server/rbac/access";
 import { AddClassification } from "./add-classification";
+import { STATE_CATEGORY_LABEL, stateCategoryOf } from "@/lib/state-staffing";
 import { AlsoFillsEditor } from "./also-fills";
 
 export const metadata = { title: "Classifications" };
@@ -26,6 +27,7 @@ export default async function ClassificationsPage() {
               <Th>Name</Th>
               <Th>Type</Th>
               <Th>Can also fill</Th>
+              <Th>Illinois staffing</Th>
             </tr>
           </thead>
           <tbody>
@@ -37,8 +39,12 @@ export default async function ClassificationsPage() {
                 <Td>
                   <div className="flex items-center gap-2">
                     <span className="text-[14px] text-ink-2">{(p.alsoFills ?? []).map((id) => nameOf.get(id)).filter(Boolean).join(", ") || "—"}</span>
-                    {manage && <AlsoFillsEditor position={{ id: p.id, name: p.name, alsoFills: p.alsoFills ?? [] }} options={options} />}
+                    {manage && <AlsoFillsEditor position={{ id: p.id, code: p.code, name: p.name, alsoFills: p.alsoFills ?? [], stateStaffing: p.stateStaffing ?? null }} options={options} />}
                   </div>
+                </Td>
+                <Td className="text-[14px] text-ink-2">
+                  {STATE_CATEGORY_LABEL[stateCategoryOf(p)]}
+                  {!p.stateStaffing && <span className="ml-1 text-[12px] text-faint">(automatic)</span>}
                 </Td>
               </tr>
             ))}

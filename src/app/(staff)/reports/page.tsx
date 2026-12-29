@@ -23,6 +23,8 @@ import { PositionDaysView, PositionPicker } from "./position-days-view";
 import { configuredChannels } from "@/server/notifications";
 import { ScheduleEmailButton, type ScheduleValues } from "./schedule-email";
 import { facilityScope } from "@/server/rbac/access";
+import { stateStaffingReport, quarterOf, type StateMode } from "@/server/report-state-staffing";
+import { StateControls, StateView } from "./state-view";
 import { WEEKDAY_NAMES } from "@/server/report-filters";
 
 /** Tabs, in the order people use them. Daily labor is the default. */
@@ -34,6 +36,7 @@ const VIEWS = [
   { key: "overtime", label: "Overtime", title: "Overtime", subtitle: "People over the weekly overtime threshold, counting every building they worked in." },
   { key: "calloffs", label: "Call-offs", title: "Call-offs", subtitle: "Shifts people called off from, how much notice they gave, and whether the shift got covered." },
   { key: "attendance", label: "Attendance", title: "Attendance", subtitle: "Punches that don't match the schedule: no-shows, unscheduled clock-ins, late, left early and missed punches." },
+  { key: "state", label: "State staffing", title: "State minimum staffing", subtitle: "Illinois direct-care hours per resident, building by building: days you fell short, and how the schedule compares for the days ahead." },
   { key: "cost", label: "Labor cost", title: "Labor cost", subtitle: "Estimated dollars from clocked hours and each person's Paycor pay rate." },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
@@ -78,6 +81,63 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       />
     ) : null;
     return <DailyView r={d} buildings={buildings} schedule={schedule} exportHref={can(actor, "reports.export") ? `/api/reports/export?format=xlsx&sheet=daily&${dq}` : null} tabs={<Tabs state={tabState} view={view} payView={payView} />} />;
+  }
+
+  if (view === "state") {
+    const mode: StateMode = usp.get("mode") === "future" ? "future" : "past";
+    const num = (k: string) => (usp.get(k) ? Number(usp.get(k)) : undefined);
+    let sr;
+    try {
+      sr = await stateStaffingReport(db, actor, { mode, from: usp.get("from") || undefined, to: usp.get("to") || undefined, days: num("days"), basisDays: num("basis"), facilityIds: dims.facilityIds });
+    } catch (err) {
+      return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
+    }
+    const st: FilterState = { preset: "custom", from: mode === "past" ? sr.from : "", to: mode === "past" ? sr.to : "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "state", mode, days: mode === "future" ? sr.dates.length : undefined, basis: mode === "future" && sr.basisDays !== 14 ? sr.basisDays : undefined };
+    const facs = (await listFacilities(db, actor)).filter((f) => f.isActive && can(actor, "reports.view", { facilityId: f.id }));
+    const names = dims.facilityIds?.length ? facs.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => f.name).join(", ") : "All buildings";
+    const q = reportHref(st).split("?")[1];
+    const canExport = can(actor, "reports.export");
+    const quarter = quarterOf(sr.to);
+    return (
+      <div>
+        {facs.length > 1 && (
+          <div className="mb-4">
+            <ReportBuildings state={st} options={{ facilities: facs.map((f) => ({ id: f.id, code: f.code, name: f.name })), departments: [], jobs: [] }} />
+          </div>
+        )}
+        <PageHeader
+          eyebrow={`Reports · ${mode === "past" ? `${sr.from === quarter.from ? `${quarter.label} so far · ` : ""}${sr.dates.length} days` : `next ${sr.dates.length} days`}`}
+          title={meta.title}
+          subtitle={meta.subtitle}
+          action={
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              {mode === "past" && <DateRange key={`${st.from}-${st.to}`} state={st} />}
+              {canExport && (
+                <Button asChild>
+                  <a href={`/api/reports/export?format=xlsx&sheet=state&${q}`}>
+                    <Download /> Export to Excel
+                  </a>
+                </Button>
+              )}
+              {canExport && (
+                <ScheduleEmailButton
+                  values={{ report: "state", reportName: "State staffing", params: { facilityIds: dims.facilityIds }, summary: [["Buildings", names], ["Covers", "Past days for the time frame you choose, plus the next 14 days from the schedule"]], frequency: "weekly", recipients: [actor.email] }}
+                  emailReady={configuredChannels().includes("email")}
+                  anyAddress={facilityScope(actor, "reports.export") === "all"}
+                />
+              )}
+            </div>
+          }
+        />
+        <Tabs state={st} view={view} payView={payView} />
+        <div className="mt-4">
+          <StateControls r={sr} state={st} />
+        </div>
+        <div className="mt-6">
+          <StateView r={sr} />
+        </div>
+      </div>
+    );
   }
 
   // No dates picked yet: last complete week (the current week's days haven't all happened).
@@ -245,7 +305,7 @@ function Tabs({ state, view, payView }: { state: FilterState; view: ViewKey; pay
       {VIEWS.filter((v) => v.key !== "cost" || payView).map((v) => (
         <a
           key={v.key}
-          href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : v.key === "trends" ? reportHref({ ...state, from: "", to: "" }, { view: "trends" }) : reportHref(view === "daybyday" ? { ...state, job: [] } : state, { view: v.key })}
+          href={v.key === "daily" ? `/reports?view=daily${state.fac.map((f) => `&fac=${f}`).join("")}` : v.key === "trends" || v.key === "state" ? reportHref({ ...state, from: "", to: "", mode: undefined, days: undefined, basis: undefined }, { view: v.key }) : reportHref(view === "daybyday" ? { ...state, job: [] } : state, { view: v.key })}
           aria-current={view === v.key ? "page" : undefined}
           className={cn("-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[14px]", view === v.key ? "border-accent font-semibold text-accent" : "border-transparent text-ink-2 hover:text-ink")}
         >

@@ -247,6 +247,21 @@ export async function renamePosition(db: Db, actor: Actor, ctx: AuditContext, po
   });
 }
 
+/** How this job type counts toward Illinois minimum staffing ("auto" = guess from the code/name). */
+export async function setPositionStateStaffing(db: Db, actor: Actor, ctx: AuditContext, positionId: string, value: string) {
+  assertCan(actor, "positions.manage");
+  const { STATE_CATEGORIES } = await import("@/lib/state-staffing");
+  const next = value === "auto" || !value ? null : value;
+  if (next !== null && !(STATE_CATEGORIES as readonly string[]).includes(next)) throw new AppError("Choose one of the listed options.");
+  const [p] = await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.organizationId, actor.organizationId)));
+  if (!p) throw new NotFoundError("Classification");
+  if ((p.stateStaffing ?? null) === next) return;
+  await db.transaction(async (tx) => {
+    await tx.update(positions).set({ stateStaffing: next }).where(eq(positions.id, positionId));
+    await audit(tx, ctx, { action: "position.state_staffing_changed", entityType: "position", entityId: positionId, before: { stateStaffing: p.stateStaffing }, after: { stateStaffing: next } });
+  });
+}
+
 /** Sets which other job types this one can fill (e.g. RN -> Nurse). */
 export async function setPositionAlsoFills(db: Db, actor: Actor, ctx: AuditContext, positionId: string, fills: string[]) {
   assertCan(actor, "positions.manage");
