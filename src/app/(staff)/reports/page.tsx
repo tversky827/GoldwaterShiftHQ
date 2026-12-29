@@ -23,8 +23,9 @@ import { PositionDaysView, PositionPicker } from "./position-days-view";
 import { configuredChannels } from "@/server/notifications";
 import { ScheduleEmailButton, type ScheduleValues } from "./schedule-email";
 import { facilityScope } from "@/server/rbac/access";
-import { stateStaffingReport, quarterOf, type StateMode } from "@/server/report-state-staffing";
-import { StateControls, StateView } from "./state-view";
+import { quarterOf, stateStaffingReport, stateStaffingToday } from "@/server/report-state-staffing";
+import { addDaysStr, isDateStr } from "@/lib/tz";
+import { StateDayPicker, StateView } from "./state-view";
 import { WEEKDAY_NAMES } from "@/server/report-filters";
 
 /** Tabs, in the order people use them. Daily labor is the default. */
@@ -84,20 +85,42 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   }
 
   if (view === "state") {
-    const mode: StateMode = usp.get("mode") === "future" ? "future" : "past";
-    const num = (k: string) => (usp.get(k) ? Number(usp.get(k)) : undefined);
-    let sr;
+    // One day at a time (past = clocked hours, today onward = forecast from the schedule) + the quarter so far.
+    const today = await stateStaffingToday(db, actor);
+    const yesterday = addDaysStr(today, -1);
+    const first = addDaysStr(today, -92);
+    const last = addDaysStr(today, 27);
+    const asked = usp.get("day") ?? "";
+    let day = isDateStr(asked) && asked >= first && asked <= last ? asked : yesterday;
+    let dayReport, quarter;
+    let q = quarterOf(day < today ? day : yesterday);
     try {
-      sr = await stateStaffingReport(db, actor, { mode, from: usp.get("from") || undefined, to: usp.get("to") || undefined, days: num("days"), basisDays: num("basis"), facilityIds: dims.facilityIds });
+      if (day < today) {
+        dayReport = await stateStaffingReport(db, actor, { mode: "past", from: q.from, to: q.to < yesterday ? q.to : yesterday, facilityIds: dims.facilityIds });
+        quarter = dayReport;
+        // Nothing picked and yesterday's census/punches aren't in yet: open the latest day that has data.
+        if (!isDateStr(asked)) {
+          const dr = dayReport;
+          const has = (i: number) => dr.facilities.some((f) => f.days[i]?.status !== "nodata");
+          if (!has(dayReport.dates.indexOf(day))) {
+            for (let i = dayReport.dates.length - 1; i >= 0; i--) if (has(i)) { day = dayReport.dates[i]; break; }
+          }
+        }
+      } else {
+        const n = Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000) + 1;
+        dayReport = await stateStaffingReport(db, actor, { mode: "future", days: Math.max(1, n), basisDays: usp.get("basis") ? Number(usp.get("basis")) : undefined, facilityIds: dims.facilityIds });
+        quarter = await stateStaffingReport(db, actor, { mode: "past", from: q.from, to: yesterday, facilityIds: dims.facilityIds }).catch(() => null);
+        if (!quarter) q = quarterOf(today);
+      }
     } catch (err) {
       return <EmptyState icon={<BarChart3 />} title="Couldn't build this report" description={(err as Error).message} />;
     }
-    const st: FilterState = { preset: "custom", from: mode === "past" ? sr.from : "", to: mode === "past" ? sr.to : "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "state", mode, days: mode === "future" ? sr.dates.length : undefined, basis: mode === "future" && sr.basisDays !== 14 ? sr.basisDays : undefined };
+    const st: FilterState = { preset: "custom", from: "", to: "", fac: dims.facilityIds ?? [], dept: [], job: [], dow: [], emp: null, view: "state", day };
     const facs = (await listFacilities(db, actor)).filter((f) => f.isActive && can(actor, "reports.view", { facilityId: f.id }));
     const names = dims.facilityIds?.length ? facs.filter((f) => dims.facilityIds!.includes(f.id)).map((f) => f.name).join(", ") : "All buildings";
-    const q = reportHref(st).split("?")[1];
+    const xq = new URLSearchParams(quarter ? { from: quarter.from, to: quarter.to } : { mode: "future", days: "14" });
+    for (const f of dims.facilityIds ?? []) xq.append("fac", f);
     const canExport = can(actor, "reports.export");
-    const quarter = quarterOf(sr.to);
     return (
       <div>
         {facs.length > 1 && (
@@ -106,16 +129,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
         )}
         <PageHeader
-          eyebrow={`Reports · ${mode === "past" ? `${sr.from === quarter.from ? `${quarter.label} so far · ` : ""}${sr.dates.length} days` : `next ${sr.dates.length} days`}`}
+          eyebrow="Reports"
           title={meta.title}
-          subtitle={meta.subtitle}
+          subtitle="Did each building meet the Illinois minimum direct-care hours? Pick a day: past days use clocked hours, coming days use the schedule."
           action={
             <div className="flex flex-wrap items-start justify-end gap-2">
-              {mode === "past" && <DateRange key={`${st.from}-${st.to}`} state={st} />}
-              {canExport && (
-                <Button asChild>
-                  <a href={`/api/reports/export?format=xlsx&sheet=state&${q}`}>
-                    <Download /> Export to Excel
+              {canExport && quarter && (
+                <Button asChild variant="secondary">
+                  <a href={`/api/reports/export?format=xlsx&sheet=state&${xq}`}>
+                    <Download /> Export {q.label} to Excel
                   </a>
                 </Button>
               )}
@@ -130,11 +152,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           }
         />
         <Tabs state={st} view={view} payView={payView} />
-        <div className="mt-4">
-          <StateControls r={sr} state={st} />
+        <div className="mt-5">
+          <StateDayPicker day={day} today={today} first={first} last={last} fac={dims.facilityIds ?? []} />
         </div>
-        <div className="mt-6">
-          <StateView r={sr} />
+        <div className="mt-5">
+          <StateView day={day} dayReport={dayReport} quarter={quarter} today={today} quarterLabel={q.label} fac={dims.facilityIds ?? []} />
         </div>
       </div>
     );

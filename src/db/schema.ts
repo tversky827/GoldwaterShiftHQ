@@ -319,6 +319,8 @@ export const positions = pgTable(
     alsoFills: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** Illinois minimum staffing category (src/lib/state-staffing.ts); null = guessed from the code/name. */
     stateStaffing: text(),
+    /** Illinois minimum staffing: hours to count each weekday (Mon–Fri) for a person in this job who doesn't clock in that day (salaried DON, MDS...). Null = none. */
+    stateAssumedHours: numeric({ precision: 4, scale: 2 }),
     ...timestamps,
   },
   (t) => [unique("positions_org_code_uq").on(t.organizationId, t.code)],

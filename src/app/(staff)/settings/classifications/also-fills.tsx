@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/primitives";
 import { STATE_CATEGORIES, STATE_CATEGORY_LABEL, autoStateCategory } from "@/lib/state-staffing";
 import { setAlsoFillsAction } from "../actions";
 
-export function AlsoFillsEditor({ position, options }: { position: { id: string; code: string; name: string; alsoFills: string[]; stateStaffing: string | null }; options: { id: string; code: string; name: string }[] }) {
+export function AlsoFillsEditor({ position, options }: { position: { id: string; code: string; name: string; alsoFills: string[]; stateStaffing: string | null; stateAssumedHours: string | null }; options: { id: string; code: string; name: string }[] }) {
   return (
     <FormDialog
       title={`Edit ${position.name}`}
@@ -28,6 +28,17 @@ export function AlsoFillsEditor({ position, options }: { position: { id: string;
           </option>
         ))}
       </SelectField>
+      <TextField
+        label="Doesn't clock in: count hours per weekday"
+        name="stateAssumedHours"
+        type="number"
+        min={0}
+        max={16}
+        step={0.25}
+        defaultValue={position.stateAssumedHours ? String(Number(position.stateAssumedHours)) : ""}
+        placeholder="e.g. 8"
+        hint="For salaried staff who don't punch (DON, MDS…): on weekdays (Mon–Fri) the State staffing report counts this many hours for each active person in this job at their building, on days they have no punches. Leave blank if they clock in."
+      />
       <p className="text-[14px] font-medium">Can also fill</p>
       <p className="-mt-3 text-[14px] text-muted">People in this job can be scheduled into shifts for the job types you tick. For example, RN and LPN can both fill Nurse shifts.</p>
       <input type="hidden" name="positionId" value={position.id} />

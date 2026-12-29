@@ -43,6 +43,7 @@ export function reportHref(s: FilterState, patch: Partial<FilterState> = {}) {
   if (x.view) q.set("view", x.view);
   if (x.day && x.view === "daily") q.set("day", x.day);
   if (x.grain && x.view === "trends") q.set("grain", x.grain);
+  if (x.day && x.view === "state") q.set("day", x.day);
   if (x.view === "state") {
     if (x.mode === "future") {
       q.set("mode", "future");

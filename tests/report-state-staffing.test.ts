@@ -112,6 +112,28 @@ describe("state staffing report", () => {
     }
   });
 
+  it("counts set weekday hours for staff who don't clock in (only on days without punches)", async () => {
+    const { employeePositions, positions } = await import("@/db/schema");
+    const [don] = await db.insert(positions).values({ organizationId: orgId, code: "DON-SET", name: "DON (salaried)", stateStaffing: "don", stateAssumedHours: "8" }).returning();
+    const [p] = await db.insert(employees).values({ organizationId: orgId, firstName: "Sal", lastName: "Aried", homeFacilityId: mgr.id, employmentStatus: "active", isDemo: true }).returning();
+    await db.insert(employeePositions).values({ employeeId: p.id, positionId: don.id, isPrimary: true });
+    const mon = addDaysStr(D, 7), tue = addDaysStr(D, 8), sat = addDaysStr(D, 12);
+    const [e] = await db.select().from(employees).where(and(eq(employees.homeFacilityId, mgr.id), eq(employees.employmentStatus, "active")));
+    const row = (id: string, emp: string, day: string, job: string, hours: number) => ({ organizationId: orgId, externalId: `ilset-${id}`, employeeId: emp, facilityId: mgr.id, workDate: day, externalJob: job, hours: String(hours), approved: true, source: "demo" as const, punchIn: new Date(`${day}T12:00:00Z`), punchOut: new Date(`${day}T20:00:00Z`) });
+    await db.insert(timekeepingRecords).values([row("1", e.id, mon, "CNA", 100), row("2", e.id, tue, "CNA", 100), row("3", p.id, tue, "DON (salaried)", 10), row("4", e.id, sat, "CNA", 100)]);
+    await db.insert(facilityCensus).values([mon, tue, sat].map((d) => ({ organizationId: orgId, facilityId: mgr.id, censusDate: d, residents: 30, details: { MCR: 0, Medicaid: 30 }, source: "test" })));
+    const r = await stateStaffingReport(db, corp, { mode: "past", from: mon, to: sat, facilityIds: [mgr.id] });
+    const day = (d: string) => r.facilities[0].days.find((x) => x.date === d)!;
+    // Monday: no punches → 8 set hours, half counts as RN time.
+    expect(day(mon).jobs.find((j) => j.source === "set")).toMatchObject({ job: "DON (salaried)", hours: 8, counted: 4 });
+    expect(day(mon).actual).toMatchObject({ total: 104, rn: 4 });
+    // Tuesday: they clocked 10 h, so the punches count instead.
+    expect(day(tue).jobs.some((j) => j.source === "set")).toBe(false);
+    expect(day(tue).actual.rn).toBe(5);
+    // Saturday: weekdays only.
+    expect(day(sat).jobs.some((j) => j.source === "set")).toBe(false);
+  });
+
   it("builds the Excel file and the scheduled-email summary (past time frame + next 14 days)", async () => {
     const { buildScheduledFile } = await import("@/server/report-scheduled-export");
     const f = await buildScheduledFile(db, corp, ctxFor(corp), "state", { facilityIds: [mgr.id] }, D, addDaysStr(D, 1));

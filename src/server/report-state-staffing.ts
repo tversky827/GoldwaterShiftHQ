@@ -23,12 +23,17 @@
  * services...) at their average for that weekday over the last 4 weeks. "If every open slot is
  * filled" adds the openings.
  *
+ * Staff who don't clock in (salaried DON, MDS...): a job type can have "set hours" per weekday
+ * (positions.state_assumed_hours). Each active person whose main job is that type counts those hours
+ * at their home building on Mon–Fri days they have no punches (past), or every weekday (coming days,
+ * instead of their punch average).
+ *
  * The state checks each quarter (federal fiscal quarters = calendar quarters) and only fines
  * categories that are more than 10% short, counting only the days that failed.
  */
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { agencyBookings, employeePositions, facilityCensus, positions, shiftAssignments, shifts, timekeepingRecords } from "@/db/schema";
+import { agencyBookings, employeePositions, employees, facilityCensus, positions, shiftAssignments, shifts, timekeepingRecords } from "@/db/schema";
 import { STATE_RULE, STATE_WEIGHT, agencyStateCategory, autoStateCategory, isLicensedTime, isRnTime, stateCategoryOf, type StateCategory } from "@/lib/state-staffing";
 import { addDaysStr, dayOfWeek, isDateStr, localDate } from "@/lib/tz";
 import { AppError } from "./errors";
@@ -52,7 +57,7 @@ export interface JobLine {
   /** Hours that count (hours × the category's share). */
   counted: number;
   /** Where the hours come from (future only): on the schedule, open slots, or the weekday average. */
-  source?: "scheduled" | "open" | "average" | "agency";
+  source?: "scheduled" | "open" | "average" | "agency" | "set";
 }
 export interface StateDay {
   date: string;
@@ -188,6 +193,12 @@ function finishDay(base: Omit<StateDay, "status" | "hprd" | "short" | "required"
   };
 }
 
+/** Today in the organization's time zone (the State staffing day picker). */
+export async function stateStaffingToday(db: Db, actor: Actor, now = new Date()) {
+  const probe = await context(db, actor, { preset: "this_week" }, now);
+  return localDate(now, probe.org.defaultTimezone);
+}
+
 export async function stateStaffingReport(
   db: Db,
   actor: Actor,
@@ -227,7 +238,7 @@ export async function stateStaffingReport(
   const orgId = actor.organizationId;
 
   // Job types and their categories.
-  const pos = await db.select({ id: positions.id, code: positions.code, name: positions.name, alsoFills: positions.alsoFills, stateStaffing: positions.stateStaffing }).from(positions).where(eq(positions.organizationId, orgId));
+  const pos = await db.select({ id: positions.id, code: positions.code, name: positions.name, alsoFills: positions.alsoFills, stateStaffing: positions.stateStaffing, assumed: positions.stateAssumedHours }).from(positions).where(eq(positions.organizationId, orgId));
   const posById = new Map(pos.map((p) => [p.id, p]));
   const posByName = new Map<string, (typeof pos)[number]>();
   for (const p of pos) {
@@ -294,6 +305,39 @@ export async function stateStaffingReport(
     return pp ? { label: pp.name, category: stateCategoryOf(pp), positionId: pp.id } : { label: "Unknown job", category: "none", positionId: null };
   };
 
+  // Staff who don't clock in: people whose main job has set weekday hours.
+  const setPos = pos.filter((p) => Number(p.assumed ?? 0) > 0);
+  const setPeople = setPos.length && ids.length
+    ? await db
+        .select({ id: employees.id, facilityId: employees.homeFacilityId, status: employees.employmentStatus, hire: employees.hireDate, term: employees.terminationDate, positionId: employeePositions.positionId })
+        .from(employees)
+        .innerJoin(employeePositions, and(eq(employeePositions.employeeId, employees.id), eq(employeePositions.isPrimary, true)))
+        .where(and(eq(employees.organizationId, orgId), inArray(employees.homeFacilityId, ids), inArray(employeePositions.positionId, setPos.map((p) => p.id))))
+    : [];
+  const setIds = new Set(setPeople.map((p) => p.id));
+  const punchedDays = new Set(tk.filter((t) => t.employeeId && setIds.has(t.employeeId) && t.hours).map((t) => `${t.employeeId}|${t.workDate}`));
+  /** Set-hours lines for a building and day (`skipPunched`: only people without punches that day). */
+  const setLines = (fid: string, d: string, skipPunched: boolean) => {
+    const dw = dayOfWeek(d);
+    if (dw === 0 || dw === 6) return [];
+    const out: JobLine[] = [];
+    for (const e of setPeople) {
+      if (e.facilityId !== fid) continue;
+      if (e.hire && e.hire > d) continue;
+      if (e.term ? e.term < d : e.status !== "active") continue;
+      if (skipPunched && punchedDays.has(`${e.id}|${d}`)) continue;
+      const p = posById.get(e.positionId)!;
+      const hours = Number(p.assumed);
+      const cat = stateCategoryOf(p);
+      const l = out.find((x) => x.job === p.name);
+      if (l) {
+        l.hours += hours;
+        l.counted += hours * STATE_WEIGHT[cat];
+      } else out.push({ job: p.name, category: cat, hours, counted: hours * STATE_WEIGHT[cat], source: "set" });
+    }
+    return out;
+  };
+
   const agency = ids.length ? await (await import("./agency")).agencyShiftsFor(db, orgId, ids, tkFrom, tkTo) : [];
   const notCounted = new Map<string, number>();
 
@@ -342,7 +386,7 @@ export async function stateStaffingReport(
         const a = actuals.get(`${fac.id}|${d}`);
         const sp = c ? split(c) : { residents: 0, skilled: 0, intermediate: 0, assumed: false };
         if (c && sp.assumed) assumedSkilledDays++;
-        const jobs = a ? [...a.jobs.values()] : [];
+        const jobs = a ? [...a.jobs.values(), ...setLines(fac.id, d, true)] : [];
         const base = { date: d, residents: sp.residents, skilled: sp.skilled, intermediate: sp.intermediate, assumedSkilled: sp.assumed, actual: toCounted(jobs), jobs };
         if (!c) return finishDay({ ...base, note: "No census for this day" }, "nodata");
         if (!a || !a.punches) return finishDay({ ...base, note: "No punches imported for this day" }, "nodata");
@@ -396,6 +440,7 @@ export async function stateStaffingReport(
     }
     for (const t of tk) {
       if (!t.facilityId || !t.hours) continue;
+      if (t.employeeId && setIds.has(t.employeeId)) continue; // counted at their set hours instead
       const j = punchJob(t.job, t.employeeId);
       if (j.category === "none" || (j.positionId && scheduledPositionIds.has(j.positionId))) continue;
       const dk = `${t.facilityId}|${dayOfWeek(t.workDate)}`;
@@ -442,6 +487,7 @@ export async function stateStaffingReport(
         const dk = `${fac.id}|${dayOfWeek(d)}`;
         const nd = avgDays.get(dk)?.size ?? 0;
         for (const l of avgLines.get(dk)?.values() ?? []) if (nd) put(l.job, l.category, l.hours / nd, "average");
+        for (const l of setLines(fac.id, d, false)) put(l.job, l.category, l.hours, "set");
         const lines = [...jobs.values()];
         const actual = toCounted(lines.filter((l) => l.source !== "open"));
         const ifFilled = toCounted(lines);

@@ -39,12 +39,13 @@ export default async function ClassificationsPage() {
                 <Td>
                   <div className="flex items-center gap-2">
                     <span className="text-[14px] text-ink-2">{(p.alsoFills ?? []).map((id) => nameOf.get(id)).filter(Boolean).join(", ") || "—"}</span>
-                    {manage && <AlsoFillsEditor position={{ id: p.id, code: p.code, name: p.name, alsoFills: p.alsoFills ?? [], stateStaffing: p.stateStaffing ?? null }} options={options} />}
+                    {manage && <AlsoFillsEditor position={{ id: p.id, code: p.code, name: p.name, alsoFills: p.alsoFills ?? [], stateStaffing: p.stateStaffing ?? null, stateAssumedHours: p.stateAssumedHours ?? null }} options={options} />}
                   </div>
                 </Td>
                 <Td className="text-[14px] text-ink-2">
                   {STATE_CATEGORY_LABEL[stateCategoryOf(p)]}
                   {!p.stateStaffing && <span className="ml-1 text-[12px] text-faint">(automatic)</span>}
+                  {p.stateAssumedHours && Number(p.stateAssumedHours) > 0 && <div className="text-[12px] text-muted">No punches: {Number(p.stateAssumedHours)} h each weekday</div>}
                 </Td>
               </tr>
             ))}

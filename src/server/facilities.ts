@@ -262,6 +262,22 @@ export async function setPositionStateStaffing(db: Db, actor: Actor, ctx: AuditC
   });
 }
 
+/** Illinois minimum staffing: hours counted each weekday for a person in this job who doesn't clock in (blank/0 = none). */
+export async function setPositionStateAssumedHours(db: Db, actor: Actor, ctx: AuditContext, positionId: string, value: string) {
+  assertCan(actor, "positions.manage");
+  const t = value.trim();
+  const n = t === "" ? 0 : Number(t);
+  if (!Number.isFinite(n) || n < 0 || n > 16) throw new AppError("Enter hours between 0 and 16 (or leave it blank).");
+  const next = n > 0 ? String(Math.round(n * 4) / 4) : null;
+  const [p] = await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.organizationId, actor.organizationId)));
+  if (!p) throw new NotFoundError("Classification");
+  if ((p.stateAssumedHours === null ? null : Number(p.stateAssumedHours)) === (next === null ? null : Number(next))) return;
+  await db.transaction(async (tx) => {
+    await tx.update(positions).set({ stateAssumedHours: next }).where(eq(positions.id, positionId));
+    await audit(tx, ctx, { action: "position.state_assumed_hours_changed", entityType: "position", entityId: positionId, before: { stateAssumedHours: p.stateAssumedHours }, after: { stateAssumedHours: next } });
+  });
+}
+
 /** Sets which other job types this one can fill (e.g. RN -> Nurse). */
 export async function setPositionAlsoFills(db: Db, actor: Actor, ctx: AuditContext, positionId: string, fills: string[]) {
   assertCan(actor, "positions.manage");

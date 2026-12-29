@@ -21,7 +21,7 @@ export const STATE_CATEGORY_LABEL: Record<StateCategory, string> = {
   lpn: "LPN (100%)",
   aide: "CNA / aide (100%)",
   other: "Other direct care (100%)",
-  don: "Director of Nursing (50%, RN)",
+  don: "Half counts, as RN (50%, e.g. DON)",
   part30: "Social services / activities director (30%)",
   none: "Doesn't count",
 };

@@ -1,0 +1,1 @@
+ALTER TABLE "positions" ADD COLUMN "state_assumed_hours" numeric(4, 2);

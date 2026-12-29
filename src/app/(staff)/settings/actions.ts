@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/ui/action-form";
 import { runAction } from "@/server/context";
-import { createPosition, positionInput, renamePosition, setPositionAlsoFills, setPositionStateStaffing } from "@/server/facilities";
+import { createPosition, positionInput, renamePosition, setPositionAlsoFills, setPositionStateAssumedHours, setPositionStateStaffing } from "@/server/facilities";
 import { importAodStructure, saveMapping, syncNow, testConnection, type Provider } from "@/server/integrations";
 import { appBaseUrl } from "@/server/integrations/config";
 import { emailInvitation, grantRole, inviteUser, inviteUserInput, resendInvitation, revokeRole, setRolePermissions, setUserDisabled } from "@/server/users";
@@ -233,6 +233,7 @@ export async function setAlsoFillsAction(_: FormState, fd: FormData): Promise<Fo
     if (fd.get("name") !== null) await renamePosition(db, actor, audit, id, String(fd.get("name")));
     await setPositionAlsoFills(db, actor, audit, id, fd.getAll("fills").map(String));
     if (fd.get("stateStaffing") !== null) await setPositionStateStaffing(db, actor, audit, id, String(fd.get("stateStaffing")));
+    if (fd.get("stateAssumedHours") !== null) await setPositionStateAssumedHours(db, actor, audit, id, String(fd.get("stateAssumedHours")));
     return { ok: true, message: "Saved." };
   });
   revalidatePath("/settings/classifications");

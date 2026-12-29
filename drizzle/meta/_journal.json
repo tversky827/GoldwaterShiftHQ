@@ -155,6 +155,13 @@
       "when": 1798565824040,
       "tag": "0021_state_staffing",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798569118304,
+      "tag": "0022_state_assumed_hours",
+      "breakpoints": true
     }
   ]
 }

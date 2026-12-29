@@ -1,230 +1,350 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Card } from "@/components/ui/primitives";
+import { Card, Select } from "@/components/ui/primitives";
 import { STATE_CATEGORY_LABEL } from "@/lib/state-staffing";
 import { cn } from "@/lib/utils";
 import type { CategorySummary, StateDay, StateFacility, StateStaffingReport } from "@/server/report-state-staffing";
-import { reportHref, type FilterState } from "./href";
-import { Headline } from "./report-ui";
 
 const h = (v: number, d = 0) => v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
-const signed = (v: number) => `${v > 0.05 ? "+" : v < -0.05 ? "−" : ""}${h(Math.abs(v))}`;
-const dow = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const addDays = (d: string, n: number) => {
+  const x = new Date(`${d}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};
+const dayLink = (d: string, fac: string[]) => {
+  const q = new URLSearchParams({ view: "state", day: d });
+  for (const f of fac) q.append("fac", f);
+  return `/reports?${q}`;
+};
 
-/** Past days / Coming days, plus the choices for each. */
-export function StateControls({ r, state }: { r: StateStaffingReport; state: FilterState }) {
-  const past = r.mode === "past";
-  const chip = (active: boolean, href: string, label: string) => (
-    <a key={label} href={href} className={cn("rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors", active ? "border-midnight bg-midnight text-white" : "border-line bg-surface text-ink-2 hover:text-ink")}>
-      {label}
-    </a>
-  );
-  const base: FilterState = { ...state, view: "state" };
+/** ◀ day ▶ with a dropdown of every day you can pick (past = actual, coming = forecast). */
+export function StateDayPicker({ day, today, first, last, fac }: { day: string; today: string; first: string; last: string; fac: string[] }) {
+  const router = useRouter();
+  const past: string[] = [];
+  for (let d = addDays(today, -1); d >= first; d = addDays(d, -1)) past.push(d);
+  const coming: string[] = [];
+  for (let d = today; d <= last; d = addDays(d, 1)) coming.push(d);
+  const prev = addDays(day, -1);
+  const next = addDays(day, 1);
+  const arrow = "inline-flex size-11 items-center justify-center rounded-xl border border-line bg-surface text-ink-2 shadow-card hover:text-ink";
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="inline-flex overflow-hidden rounded-xl border border-line bg-surface text-[14px] shadow-card" role="tablist" aria-label="Days">
-        <a href={reportHref({ ...base, mode: "past", from: "", to: "" })} className={cn("px-4 py-2 font-semibold", past ? "bg-midnight text-white" : "text-ink-2 hover:bg-fill")} aria-current={past ? "page" : undefined}>
-          Past days
+    <div className="flex flex-wrap items-center gap-2">
+      {prev >= first ? (
+        <a href={dayLink(prev, fac)} className={arrow} aria-label="Day before">
+          <ChevronLeft className="size-5" />
         </a>
-        <a href={reportHref({ ...base, mode: "future", from: "", to: "", days: 14 })} className={cn("px-4 py-2 font-semibold", !past ? "bg-midnight text-white" : "text-ink-2 hover:bg-fill")} aria-current={!past ? "page" : undefined}>
-          Coming days
-        </a>
-      </div>
-      {!past && (
-        <>
-          <span className="text-[12px] font-semibold uppercase tracking-wide text-faint">Show</span>
-          {[7, 14, 28].map((n) => chip(r.dates.length === n, reportHref({ ...base, mode: "future", days: n, basis: r.basisDays }), `Next ${n} days`))}
-          <span className="ml-2 text-[12px] font-semibold uppercase tracking-wide text-faint">Census = average of last</span>
-          {[7, 14, 28].map((n) => chip(r.basisDays === n, reportHref({ ...base, mode: "future", days: r.dates.length, basis: n }), `${n} days`))}
-        </>
+      ) : (
+        <span className={cn(arrow, "opacity-40")} />
       )}
+      <Select aria-label="Day" className="h-11 w-auto min-w-[240px] text-[15px] font-bold" value={day} onChange={(e) => router.push(dayLink(e.target.value, fac))}>
+        <optgroup label="Coming days (from the schedule)">
+          {coming.map((d) => (
+            <option key={d} value={d}>
+              {d === today ? `Today, ${shortDay(d)}` : shortDay(d)}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Past days (clocked hours)">
+          {past.map((d) => (
+            <option key={d} value={d}>
+              {d === addDays(today, -1) ? `Yesterday, ${shortDay(d)}` : shortDay(d)}
+            </option>
+          ))}
+        </optgroup>
+      </Select>
+      {next <= last ? (
+        <a href={dayLink(next, fac)} className={arrow} aria-label="Next day">
+          <ChevronRight className="size-5" />
+        </a>
+      ) : (
+        <span className={cn(arrow, "opacity-40")} />
+      )}
+      <span className={cn("ml-1 rounded-full px-3 py-1 text-[13px] font-semibold", day >= today ? "bg-accent-soft text-accent" : "bg-fill text-ink-2")}>{day >= today ? "Forecast from the schedule" : "Actual clocked hours"}</span>
     </div>
   );
 }
 
 type Pick = { f: StateFacility; d: StateDay };
 
-export function StateView({ r }: { r: StateStaffingReport }) {
+/**
+ * One day, every building: did we meet the state minimum? Then the quarter so far, one line per
+ * building, with a dot per day (tap a dot to open that day).
+ */
+export function StateView({ day, dayReport, quarter, today, quarterLabel, fac }: { day: string; dayReport: StateStaffingReport; quarter: StateStaffingReport | null; today: string; quarterLabel: string; fac: string[] }) {
   const [pick, setPick] = useState<Pick | null>(null);
-  const past = r.mode === "past";
-  const withData = r.facilities.filter((f) => f.summary.days > 0);
-  const shortBuildings = withData.filter((f) => f.summary.daysShort > 0);
-  const fineRisk = withData.filter((f) => f.summary.total.fineRisk || f.summary.licensed.fineRisk || f.summary.rn.fineRisk);
-  const dayCount = withData.reduce((a, f) => a + f.summary.days, 0);
-  const shortDays = withData.reduce((a, f) => a + f.summary.daysShort, 0);
-  const missing = withData.reduce((a, f) => a + f.summary.total.missing, 0);
-  // Leave out leading days that no building has data for (e.g. before punches were first imported).
-  const firstData = r.dates.findIndex((_, i) => r.facilities.some((f) => f.days[i]?.status !== "nodata"));
-  const skip = past && firstData > 0 ? firstData : 0;
-  const dates = r.dates.slice(skip);
+  const future = day >= today;
+  const idx = dayReport.dates.indexOf(day);
+  const rows = dayReport.facilities.map((f) => ({ f, d: f.days[idx] })).filter((x) => x.d);
+  const withData = rows.filter((x) => x.d.status !== "nodata");
+  const met = withData.filter((x) => x.d.status === "ok");
+  const short = withData.filter((x) => x.d.status === "short");
 
   return (
-    <div className="space-y-6">
-      <Headline
-        items={[
-          { label: past ? "Building-days short" : "Projected short", value: `${h(shortDays)} of ${h(dayCount)}`, sub: `${shortBuildings.length} of ${withData.length} buildings ${past ? "fell short at least once" : "will fall short at least once"}`, tone: shortDays ? "over" : "ok" },
-          { label: past ? "Missing direct-care hours" : "Hours still needed", value: `${h(missing)} h`, sub: past ? "On the days that fell short (total requirement)" : "With today\u2019s schedule, before open slots are filled", tone: missing ? "over" : "ok" },
-          { label: "More than 10% short", value: h(fineRisk.length), sub: fineRisk.length ? fineRisk.map((f) => f.code).join(", ") : past ? "No building is past the 10% line" : "None projected past the 10% line", tone: fineRisk.length ? "over" : "ok" },
-        ]}
-      />
-
-      <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-[14px]">
-            <thead>
-              <tr className="border-b border-line text-[12px] font-medium uppercase tracking-wide text-faint">
-                <th className="px-6 py-3 text-left font-medium">Building</th>
-                <th className="px-3 py-3 text-center font-medium">Days short</th>
-                <th className="px-3 py-3 text-center font-medium">Hours per resident</th>
-                <th className="px-3 py-3 text-center font-medium">Total hours</th>
-                <th className="px-3 py-3 text-center font-medium">Licensed (25%)</th>
-                <th className="px-3 py-3 text-center font-medium">RN (10%)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.facilities.map((f) => (
-                <tr key={f.id} className="border-b border-line/70 last:border-0">
-                  <td className="px-6 py-2.5 font-semibold text-ink">{f.name}</td>
-                  <td className="tabular px-3 py-2.5 text-center">{f.summary.days ? <span className={cn("font-bold", f.summary.daysShort ? "text-critical" : "text-positive")}>{`${f.summary.daysShort} of ${f.summary.days}`}</span> : <span className="text-faint">No data</span>}</td>
-                  <td className="tabular px-3 py-2.5 text-center">{f.summary.avgHprd === null ? "—" : <span title="Counted hours ÷ residents, vs required">{`${h(f.summary.avgHprd, 2)} vs ${h(f.summary.avgRequiredHprd ?? 0, 2)}`}</span>}</td>
-                  <Check s={f.summary.total} has={!!f.summary.days} />
-                  <Check s={f.summary.licensed} has={!!f.summary.days} />
-                  <Check s={f.summary.rn} has={!!f.summary.days} />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
+    <div className="space-y-8">
       <section>
-        <h2 className="text-[13px] font-bold uppercase tracking-wide text-accent">{past ? "Day by day" : "Coming days"}</h2>
-        <p className="mt-0.5 text-[13px] text-muted">
-          {skip > 0 && <>Starts {md(dates[0] ?? r.to)}: no building has a census and punches before then. </>}
-          Each box is counted hours minus required hours for that building and day. <b className="text-critical">Red</b> = short; <b className="text-positive">green</b> = met. A red <b>L</b> or <b>RN</b> means the licensed-nurse (25%) or RN (10%) share was short{past ? "" : "; “if filled” is the result once every open slot is filled"}. Tap a day for the breakdown.
-        </p>
-        <Card className="mt-3 overflow-hidden">
+        <Card className={cn("px-6 py-5", !withData.length ? "" : short.length ? "border-critical/40 bg-critical-soft/40" : "border-positive/40 bg-positive-soft/40")}>
+          <div className="text-[13px] font-semibold uppercase tracking-wide text-faint">{longDay(day)}</div>
+          {withData.length ? (
+            <>
+              <div className="mt-1 text-[26px] font-extrabold leading-tight tracking-tight text-ink">
+                {short.length === 0 ? (
+                  <span className="text-positive">{future ? `${met.length === 1 ? "On track" : `All ${met.length} buildings are on track`}` : met.length === 1 ? "Met the state minimum" : `All ${met.length} buildings met the state minimum`}</span>
+                ) : (
+                  <>
+                    <span className="text-critical">
+                      {short.length} {short.length === 1 ? "building" : "buildings"} {future ? "will be short" : "fell short"}
+                    </span>
+                    {met.length > 0 && (
+                      <span className="text-ink-2">
+                        {" "}
+                        · {met.length} {future ? "on track" : "met it"}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              {short.length > 0 && <div className="mt-1 text-[15px] text-ink-2">Short: {short.map((x) => x.f.name).join(", ")}</div>}
+            </>
+          ) : (
+            <div className="mt-1 text-[20px] font-bold text-ink-2">No data for this day yet</div>
+          )}
+        </Card>
+
+        <Card className="mt-4 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="border-collapse text-[13px]">
+            <table className="w-full min-w-[860px] border-collapse text-[14px]">
               <thead>
-                <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
-                  <th className="sticky left-0 z-10 min-w-[170px] bg-surface px-4 py-2 text-left font-medium">Building</th>
-                  {dates.map((d) => (
-                    <th key={d} className="min-w-[66px] border-l border-line/60 px-1 py-2 text-center font-medium">
-                      <div>{dow(d)}</div>
-                      <div className="text-[12px] font-semibold normal-case text-ink-2">{md(d)}</div>
-                    </th>
-                  ))}
+                <tr className="border-b border-line text-[12px] font-semibold uppercase tracking-wide text-faint">
+                  <th className="px-5 py-3 text-left">Building</th>
+                  <th className="px-3 py-3 text-left">Residents</th>
+                  <th className="px-3 py-3 text-left">
+                    All direct care
+                    <div className="text-[11px] font-medium normal-case tracking-normal text-faint">3.8 h skilled, 2.5 h others</div>
+                  </th>
+                  <th className="px-3 py-3 text-left">
+                    Nurses (RN + LPN)
+                    <div className="text-[11px] font-medium normal-case tracking-normal text-faint">at least 25% of it</div>
+                  </th>
+                  <th className="px-3 py-3 text-left">
+                    RNs
+                    <div className="text-[11px] font-medium normal-case tracking-normal text-faint">at least 10% of it</div>
+                  </th>
+                  <th className="px-3 py-3" />
                 </tr>
               </thead>
               <tbody>
-                {r.facilities.map((f) => (
-                  <tr key={f.id} className="border-b border-line/70 last:border-0">
-                    <td className="sticky left-0 z-10 bg-surface px-4 py-2 font-semibold text-ink">
-                      {f.name}
-                      <div className="text-[11px] font-medium text-faint">{f.code}</div>
-                    </td>
-                    {f.days.slice(skip).map((d) => (
-                      <DayCell key={d.date} d={d} past={past} onClick={() => setPick({ f, d })} />
-                    ))}
+                {rows.map(({ f, d }) => (
+                  <tr key={f.id} className={cn("border-b border-line/70 last:border-0", d.status !== "nodata" && "cursor-pointer hover:bg-fill/60")} onClick={d.status !== "nodata" ? () => setPick({ f, d }) : undefined}>
+                    <td className="px-5 py-3 font-semibold text-ink">{f.name}</td>
+                    {d.status === "nodata" ? (
+                      <td colSpan={5} className="px-3 py-3 text-[13px] text-faint">
+                        {d.note ?? "No data"}
+                      </td>
+                    ) : (
+                      <>
+                        <td className="tabular px-3 py-3 text-ink-2">
+                          <b className="text-ink">{h(d.residents)}</b>
+                          <div className="text-[12px] text-muted">{h(d.skilled)} skilled</div>
+                        </td>
+                        <Result need={d.required} have={d.actual.total} filled={d.ifFilled?.total} />
+                        <Result need={d.licensedRequired} have={d.actual.licensed} filled={d.ifFilled?.licensed} />
+                        <Result need={d.rnRequired} have={d.actual.rn} filled={d.ifFilled?.rn} />
+                        <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold text-accent">Details ›</td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Card>
+        <p className="mt-2 text-[13px] text-muted">
+          {future
+            ? "Forecast: the people on the schedule now, plus staff who aren't on the schedule (DON, therapy…) at their usual hours, against each building's recent average census."
+            : "Hours that count, from Attendance on Demand punches plus agency shifts, against that day's census."}{" "}
+          Tap a building to see how it&rsquo;s worked out.
+        </p>
       </section>
 
-      {(r.notCounted.length > 0 || r.assumedSkilledDays > 0) && (
+      {quarter && <QuarterSection r={quarter} label={quarterLabel} day={day} fac={fac} />}
+
+      {(dayReport.notCounted.length > 0 || (quarter?.assumedSkilledDays ?? 0) > 0) && (
         <Card className="space-y-2 px-5 py-4 text-[13px] text-ink-2">
-          {r.assumedSkilledDays > 0 && (
+          {(quarter?.assumedSkilledDays ?? 0) > 0 && (
             <p>
-              <b>{r.assumedSkilledDays}</b> census {r.assumedSkilledDays === 1 ? "day had" : "days had"} no Medicare / insurance counts, so every resident was counted as skilled (3.8 hours, the stricter reading).
+              <b>{quarter!.assumedSkilledDays}</b> census {quarter!.assumedSkilledDays === 1 ? "day had" : "days had"} no Medicare count, so every resident was counted as skilled (the stricter reading).
             </p>
           )}
-          {r.notCounted.length > 0 && (
+          {dayReport.notCounted.length > 0 && (
             <p>
-              <b>Not counted</b> (check these are right in{" "}
+              <b>Hours that don&rsquo;t count</b> (change in{" "}
               <a href="/settings/classifications" className="font-semibold text-accent underline">
                 Settings → Classifications
-              </a>
-              ): {r.notCounted.map((j) => `${j.job} (${h(j.hours)} h)`).join(", ")}.
+              </a>{" "}
+              if one should): {dayReport.notCounted.slice(0, 10).map((j) => `${j.job} (${h(j.hours)} h)`).join(", ")}.
             </p>
           )}
         </Card>
       )}
 
-      <p className="text-[12px] leading-relaxed text-faint">
-        Illinois minimum staffing (210 ILCS 45/3-202.05; 77 Ill. Adm. Code 300.1230): 3.8 hours of direct care per skilled resident and 2.5 per intermediate resident each day, at least 25% of it by licensed nurses (RN or LPN) and at least 10% by RNs. Skilled = straight Medicare A residents (the census&rsquo;s MCR column); everyone else in house is intermediate. Counted: RNs, LPNs, CNAs and other direct-care staff in full, the Director of Nursing at 50% and social services / activities directors at 30% (each job type&rsquo;s setting is in Settings → Classifications). Agency (Clipboard) shifts count.{" "}
-        {past
-          ? "Hours are clocked hours from Attendance on Demand (staff clock out for meals, so meals are already left out). Days without a census or without imported punches are grey and not counted. "
-          : `Coming days use each building\u2019s average census over its last ${r.basisDays} census days, the filled schedule slots (staff, agency and fill-ins) at their paid hours less ${r.mealMinutes} minutes for meals on shifts of 6 hours or more, and the job types that aren\u2019t on the schedule (DON, therapy, social services\u2026) at their average for that weekday over the last 4 weeks. `}
-        The state judges each quarter and only fines a category that&rsquo;s more than 10% short, counting only the days that fell short; that&rsquo;s the % shown above. This is an estimate to act on early; the state uses your payroll-based journal (PBJ) and self-reported census.
-      </p>
+      <details className="rounded-2xl border border-line bg-surface px-5 py-4 text-[13px] leading-relaxed text-ink-2">
+        <summary className="cursor-pointer text-[14px] font-semibold text-ink">How this is worked out</summary>
+        <ul className="mt-3 list-disc space-y-1.5 pl-5">
+          <li>
+            <b>Hours needed</b> each day = 3.8 hours for every skilled resident (straight Medicare A, the census&rsquo;s MCR column) + 2.5 hours for every other resident in house.
+          </li>
+          <li>
+            <b>Nurses (RN + LPN)</b> must provide at least 25% of the hours needed, and <b>RNs</b> at least 10%.
+          </li>
+          <li>
+            <b>What counts:</b> RNs, LPNs, CNAs and other direct-care staff in full; the Director of Nursing at half (as RN time); social services and activities directors at 30%. Agency (Clipboard) shifts count. Each job type&rsquo;s setting is in Settings → Classifications, including set weekday hours for salaried staff who don&rsquo;t clock in.
+          </li>
+          <li>
+            <b>Past days</b> use clocked hours (staff clock out for meals, so meals are already left out). <b>Coming days</b> use the schedule&rsquo;s paid hours less {dayReport.mealMinutes} minutes for meals on shifts of 6 hours or more, and each building&rsquo;s average census over its last {dayReport.basisDays} census days.
+          </li>
+          <li>
+            <b>Fines:</b> the state looks at each quarter. A building is only fined in a category when it&rsquo;s more than 10% short, counting just the days it fell short. One short day isn&rsquo;t a fine by itself.
+          </li>
+          <li>This is an estimate to act on early; the state uses your payroll-based journal (PBJ) and self-reported census.</li>
+        </ul>
+      </details>
 
-      <Detail pick={pick} past={past} onClose={() => setPick(null)} />
+      <Detail pick={pick} future={future} onClose={() => setPick(null)} />
     </div>
   );
 }
 
-function Check({ s, has }: { s: CategorySummary; has: boolean }) {
-  if (!has) return <td className="px-3 py-2.5 text-center text-faint">—</td>;
-  if (!s.daysShort)
-    return (
-      <td className="px-3 py-2.5 text-center">
-        <span className="font-semibold text-positive">Met every day</span>
-      </td>
-    );
+/** ✓ Met / ✗ Short N h, with "X of Y h needed" beneath. */
+function Result({ need, have, filled }: { need: number; have: number; filled?: number }) {
+  const ok = have + 0.05 >= need;
+  const filledOk = filled !== undefined && filled + 0.05 >= need;
   return (
-    <td className="px-3 py-2.5 text-center">
-      <div className={cn("-mx-2 rounded-lg px-2 py-1.5 leading-tight", s.fineRisk ? "bg-critical-soft text-critical" : "bg-caution-soft text-caution")}>
-        <div className="tabular text-[14px] font-bold">{s.fineRisk ? `${h(s.deviation ?? 0, 1)}% short · fine risk` : `${h(s.deviation ?? 0, 1)}% short · within 10%`}</div>
-        <div className="tabular mt-0.5 text-[11px] font-medium opacity-80">
-          {s.daysShort} {s.daysShort === 1 ? "day" : "days"} · {h(s.missing)} h missing
+    <td className="px-3 py-3">
+      <div className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[15px] font-bold", ok ? "bg-positive-soft text-positive" : "bg-critical-soft text-critical")}>
+        {ok ? <Check className="size-4" strokeWidth={3} /> : <X className="size-4" strokeWidth={3} />}
+        {ok ? "Met" : `Short ${h(need - have)} h`}
+      </div>
+      <div className="tabular mt-1 text-[12px] text-muted">
+        {h(have)} of {h(need)} h needed
+      </div>
+      {!ok && filled !== undefined && filled > have + 0.05 && <div className={cn("mt-0.5 text-[12px] font-semibold", filledOk ? "text-positive" : "text-critical")}>{filledOk ? "Met if open shifts get filled" : `Still short ${h(need - filled)} h if open shifts get filled`}</div>}
+    </td>
+  );
+}
+
+function QuarterSection({ r, label, day, fac }: { r: StateStaffingReport; label: string; day: string; fac: string[] }) {
+  // Leave out leading days that no building has data for (before punches/census were first imported).
+  const start = Math.max(0, r.dates.findIndex((_, i) => r.facilities.some((f) => f.days[i]?.status !== "nodata")));
+  const status = (f: StateFacility) => {
+    const s = f.summary;
+    const cats: [string, CategorySummary][] = [
+      ["All direct care", s.total],
+      ["Nurses (RN + LPN)", s.licensed],
+      ["RNs", s.rn],
+    ];
+    return { risk: cats.filter(([, c]) => c.fineRisk), shortCats: cats.filter(([, c]) => c.daysShort > 0) };
+  };
+  return (
+    <section>
+      <h2 className="text-[18px] font-extrabold tracking-tight text-ink">
+        {label} so far{" "}
+        <span className="text-[14px] font-medium text-muted">
+          ({md(r.dates[start] ?? r.from)} – {md(r.to)})
+        </span>
+      </h2>
+      <p className="mt-0.5 text-[13px] text-muted">
+        The state judges the whole quarter: a building risks a fine when it&rsquo;s more than <b>10% short</b>, counting only the days it fell short. Each square is a day: <b className="text-positive">green</b> met, <b className="text-critical">red</b> short, grey no data. Tap a square to open that day.
+      </p>
+      <Card className="mt-3 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-[14px]">
+            <thead>
+              <tr className="border-b border-line text-[12px] font-semibold uppercase tracking-wide text-faint">
+                <th className="px-5 py-3 text-left">Building</th>
+                <th className="px-3 py-3 text-left">At risk of a fine?</th>
+                <th className="px-3 py-3 text-left">Every day</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.facilities.map((f) => {
+                const { risk, shortCats } = status(f);
+                const s = f.summary;
+                return (
+                  <tr key={f.id} className="border-b border-line/70 align-top last:border-0">
+                    <td className="px-5 py-3 font-semibold text-ink">{f.name}</td>
+                    <td className="max-w-[360px] px-3 py-3">
+                      {!s.days ? (
+                        <span className="text-faint">No data</span>
+                      ) : risk.length ? (
+                        <>
+                          <span className="rounded-full bg-critical px-2.5 py-1 text-[13px] font-bold text-white">Yes</span>
+                          <ul className="mt-1.5 space-y-0.5 text-[13px] text-critical">
+                            {risk.map(([n, c]) => (
+                              <li key={n}>
+                                <b>{n}</b>: {h(c.deviation ?? 0, 1)}% short
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : shortCats.length ? (
+                        <>
+                          <span className="rounded-full bg-caution-soft px-2.5 py-1 text-[13px] font-bold text-caution">No, but watch</span>
+                          <ul className="mt-1.5 space-y-0.5 text-[13px] text-ink-2">
+                            {shortCats.map(([n, c]) => (
+                              <li key={n}>
+                                <b>{n}</b>: {h(c.deviation ?? 0, 1)}% short
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : (
+                        <span className="rounded-full bg-positive-soft px-2.5 py-1 text-[13px] font-bold text-positive">No, met every day</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="text-[13px] text-ink-2">{s.days ? `Short on ${s.daysShort} of ${s.days} days` : ""}</div>
+                      <div className="mt-1.5 flex max-w-[600px] flex-wrap gap-[3px]">
+                        {f.days.slice(start).map((d) => (
+                          <a
+                            key={d.date}
+                            href={dayLink(d.date, fac)}
+                            title={`${shortDay(d.date)}: ${d.status === "ok" ? "met" : d.status === "short" ? `short${d.short.total > 0 ? ` ${h(d.short.total)} h` : ""}${d.short.licensed > 0 ? ", nurses short" : ""}${d.short.rn > 0 ? ", RN short" : ""}` : (d.note ?? "no data")}`}
+                            className={cn("block size-3.5 rounded-[3px]", d.status === "ok" ? "bg-positive/70" : d.status === "short" ? "bg-critical" : "bg-line", d.date === day && "ring-2 ring-midnight ring-offset-1")}
+                          />
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </div>
-    </td>
+      </Card>
+    </section>
   );
 }
 
-function DayCell({ d, past, onClick }: { d: StateDay; past: boolean; onClick: () => void }) {
-  if (d.status === "nodata")
-    return (
-      <td className="h-14 border-l border-line/60 bg-fill/50 px-1 text-center text-[11px] text-faint" title={d.note}>
-        —
-      </td>
-    );
-  const gap = d.actual.total - d.required;
-  const filled = d.ifFilled ? d.ifFilled.total - d.required : null;
-  return (
-    <td onClick={onClick} className={cn("tabular h-14 cursor-pointer border-l border-line/60 px-1 text-center align-middle hover:shadow-[inset_0_0_0_2px_var(--color-accent)]", d.status === "short" ? "bg-critical-soft" : "bg-positive-soft/60")}>
-      <div className={cn("text-[15px] font-bold leading-tight", d.short.total > 0 ? "text-critical" : "text-positive")}>{signed(gap)}</div>
-      <div className="mt-0.5 flex items-center justify-center gap-1 text-[10px] font-bold">
-        {d.short.licensed > 0 && <span className="rounded bg-critical px-1 text-white">L</span>}
-        {d.short.rn > 0 && <span className="rounded bg-critical px-1 text-white">RN</span>}
-      </div>
-      {!past && filled !== null && filled !== gap && <div className={cn("text-[10px] font-semibold leading-tight", filled < 0 ? "text-critical" : "text-positive")}>if filled {signed(filled)}</div>}
-    </td>
-  );
-}
-
-function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onClose: () => void }) {
+function Detail({ pick, future, onClose }: { pick: Pick | null; future: boolean; onClose: () => void }) {
   const d = pick?.d;
+  const res = (req: number, act: number) => (act + 0.05 < req ? `Short ${h(req - act, 1)}` : "Met");
   const row = (label: string, req: number, act: number, filled?: number) => (
     <tr className="border-b border-line/70">
       <td className="py-2 pr-3 font-medium">{label}</td>
       <td className="tabular px-2 py-2 text-right">{h(req, 1)}</td>
       <td className="tabular px-2 py-2 text-right font-semibold">{h(act, 1)}</td>
-      <td className={cn("tabular px-2 py-2 text-right font-bold", act + 1e-9 < req ? "text-critical" : "text-positive")}>{signed(act - req)}</td>
-      {filled !== undefined && <td className={cn("tabular px-2 py-2 text-right", filled + 1e-9 < req ? "text-critical" : "text-positive")}>{signed(filled - req)}</td>}
+      <td className={cn("tabular px-2 py-2 text-right font-bold", act + 0.05 < req ? "text-critical" : "text-positive")}>{res(req, act)}</td>
+      {filled !== undefined && <td className={cn("tabular px-2 py-2 text-right", filled + 0.05 < req ? "text-critical" : "text-positive")}>{res(req, filled)}</td>}
     </tr>
   );
-  const SOURCE: Record<string, string> = { scheduled: "On the schedule", agency: "Agency", open: "Open slot (not filled yet)", average: "Usual for this weekday" };
+  const SOURCE: Record<string, string> = { "": "Clocked", scheduled: "On the schedule", agency: "Agency", open: "Open shift (nobody yet)", average: "Usual for this weekday", set: "Set hours (doesn't clock in)" };
   return (
     <Dialog.Root open={!!pick} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -237,7 +357,7 @@ function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onC
                   <Dialog.Title className="text-[22px] font-extrabold tracking-tight">{pick.f.name}</Dialog.Title>
                   <Dialog.Description className="mt-0.5 text-[14px] text-muted">
                     {longDay(d.date)}
-                    {past ? "" : " · projected"}
+                    {future ? " · forecast" : ""}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close className="rounded-full p-1.5 text-muted hover:bg-fill" aria-label="Close">
@@ -245,29 +365,24 @@ function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onC
                 </Dialog.Close>
               </div>
               <div className="mt-4 rounded-2xl bg-fill px-4 py-3 text-[14px] text-ink-2">
-                <b>{h(d.residents, past ? 0 : 1)}</b> residents{past ? "" : " (recent average)"}: <b>{h(d.skilled, past ? 0 : 1)}</b> skilled × 3.8 h + <b>{h(d.intermediate, past ? 0 : 1)}</b> intermediate × 2.5 h = <b>{h(d.required, 1)} h</b> required
+                <b>{h(d.skilled, future ? 1 : 0)}</b> skilled residents × 3.8 h + <b>{h(d.intermediate, future ? 1 : 0)}</b> other residents × 2.5 h = <b>{h(d.required, 1)} hours needed</b>
+                {future && <span> (recent average census)</span>}
                 {d.assumedSkilled && <span className="text-caution"> (no Medicare count in the census: all counted as skilled)</span>}
-                {d.hprd !== null && (
-                  <>
-                    {" "}
-                    · <b>{h(d.hprd, 2)}</b> counted hours per resident
-                  </>
-                )}
               </div>
               <table className="mt-4 w-full border-collapse text-[14px]">
                 <thead>
                   <tr className="border-b border-line-strong text-[12px] font-medium uppercase tracking-wide text-faint">
-                    <th className="py-2 pr-3 text-left font-medium">Check</th>
-                    <th className="px-2 py-2 text-right font-medium">Required h</th>
-                    <th className="px-2 py-2 text-right font-medium">{past ? "Counted h" : "Scheduled h"}</th>
-                    <th className="px-2 py-2 text-right font-medium">Over / short</th>
-                    {!past && <th className="px-2 py-2 text-right font-medium">If all filled</th>}
+                    <th className="py-2 pr-3 text-left font-medium" />
+                    <th className="px-2 py-2 text-right font-medium">Needed</th>
+                    <th className="px-2 py-2 text-right font-medium">{future ? "Scheduled" : "Had"}</th>
+                    <th className="px-2 py-2 text-right font-medium">Result</th>
+                    {future && <th className="px-2 py-2 text-right font-medium">If open shifts filled</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {row("Total direct care", d.required, d.actual.total, d.ifFilled?.total)}
-                  {row("Licensed nurses (25%)", d.licensedRequired, d.actual.licensed, d.ifFilled?.licensed)}
-                  {row("RNs (10%)", d.rnRequired, d.actual.rn, d.ifFilled?.rn)}
+                  {row("All direct care", d.required, d.actual.total, d.ifFilled?.total)}
+                  {row("Nurses (RN + LPN), 25%", d.licensedRequired, d.actual.licensed, d.ifFilled?.licensed)}
+                  {row("RNs, 10%", d.rnRequired, d.actual.rn, d.ifFilled?.rn)}
                 </tbody>
               </table>
               <h3 className="mt-6 text-[13px] font-bold uppercase tracking-wide text-accent">Where the hours come from</h3>
@@ -276,7 +391,7 @@ function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onC
                   <tr className="border-b border-line text-[12px] font-medium uppercase tracking-wide text-faint">
                     <th className="py-2 pr-3 text-left font-medium">Job</th>
                     <th className="px-2 py-2 text-left font-medium">Counts as</th>
-                    {!past && <th className="px-2 py-2 text-left font-medium">From</th>}
+                    <th className="px-2 py-2 text-left font-medium">From</th>
                     <th className="px-2 py-2 text-right font-medium">Hours</th>
                     <th className="px-2 py-2 text-right font-medium">Counted</th>
                   </tr>
@@ -286,7 +401,7 @@ function Detail({ pick, past, onClose }: { pick: Pick | null; past: boolean; onC
                     <tr key={`${j.job}|${j.source ?? ""}`} className={cn("border-b border-line/60", j.counted === 0 && "text-faint", j.source === "open" && "italic text-muted")}>
                       <td className="py-1.5 pr-3">{j.job}</td>
                       <td className="px-2 py-1.5 text-[13px]">{STATE_CATEGORY_LABEL[j.category]}</td>
-                      {!past && <td className="px-2 py-1.5 text-[13px]">{SOURCE[j.source ?? ""] ?? ""}</td>}
+                      <td className="px-2 py-1.5 text-[13px]">{SOURCE[j.source ?? ""] ?? ""}</td>
                       <td className="tabular px-2 py-1.5 text-right">{h(j.hours, 1)}</td>
                       <td className="tabular px-2 py-1.5 text-right font-semibold">{h(j.counted, 1)}</td>
                     </tr>
